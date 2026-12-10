@@ -84,17 +84,27 @@ After implementation: **9 passed, 0 failed** (`sdk-test.log`).
 | **fuel tooltip** (`BATClientEventHandler.java:113-133`) | **tested** | unit: 1600 → `Fuel: 1600 t \| 80 s \| 8x`, fractional and non-fuel cases; in-game: `/bat fuel minecraft:coal` → exact parsed line in `ctl messages`, `minecraft:stone` control emits none, `SELFTEST=1` inverts to `EXIT:1` |
 | **component tooltip** (`:59-111`) | **tested** | unit: `id=value` and `!id`; in-game: `/bat components {…components:{minecraft:damage:5}}` → `minecraft:damage=5`, a patch-free stack control emits none, `SELFTEST=1` inverts |
 | **prototype components with Shift+Alt** (`:91-110`) | not ported | needs every default component of the item; the pin exposes one default by id, not an enumeration of the prototype. No invented list. |
-| **tag tooltip** (`:135-191`, `TagInstance`, `TooltipTagType`) | `blocked(no-item-tag-enumeration)` | `Tags` in the pin has `is_in_tag(ItemKey, TagKey)` and `items(TagKey)` — membership of a *named* tag, never "all tags of this item". Grep evidence below. |
+| **tag tooltip** (`:135-191`, `TagInstance`, `TooltipTagType`) | **tested** (0.1.1, pin `11cd443`) | unit: sorted/deduped `#<tag>` lines, empty input; in-game: `/bat tags minecraft:oak_log` → `#minecraft:logs`, `oak_planks` → `#minecraft:planks` and **not** `#minecraft:logs` (per-item), unknown id → none, `SELFTEST=1` inverts. Unblocked by `Tags::item_tags` (see below). |
 | **remove component count tooltip** (default true) | not ported | vanilla line; no stable identity in the finished `lines` list to remove and assert |
 | **remove creative tab tooltip** (default false) | not ported | same; a screen-mixin behaviour with no readable identity |
 | **font icons / custom glyphs** (`assets/.../font/icons.json`, 30 PNGs) | not ported | rendered images, not readable text; the client gate forbids dressing a screenshot up as proof |
 
-Tag-gap grep evidence (pin surface, `hook:*`/`handle:*`/`trait:Tags` only):
+Tag-family history: it was `blocked(no-item-tag-enumeration)` at pin `0a875da`, whose `Tags` trait
+offered only `is_in_tag(ItemKey, TagKey)` and `items(TagKey)` — membership of a *named* tag. At the
+campaign pin `11cd443` the surface declares the enumeration:
 
 ```
-trait:Tags :: is_in_tag(ItemKey, TagKey) / items(TagKey) / blocks / fluids / key(&Identifier)
-# no handle or trait method taking an ItemKey/ItemStack and returning its tag set
+method:Tags::item_tags   fn item_tags(&self, ItemKey) -> Option<Vec<TagKey>>
+  "The item tags `item` is in (vanilla's `Holder.tags()`, `ItemStack.getTags()`), by tag
+   name, over the same merged tags `is_in_tag` reads: `is_in_tag(item, tag)` is true for
+   exactly the tags listed. Empty for an item in no tag. None as for the member reads, and
+   never a partial list."
+method:Tags::name        fn name(&self, TagKey) -> Option<Identifier>   # TagKey -> " minecraft:logs"
 ```
+
+Source agreement: `ports/_shared/sdk/11cd443/crates/horizon-mod-vocab/src/world/tags.rs:85`, wire
+import `wire_guest_generated.rs:208` (`Tags::item_tags#51bf5740997bd7c9`). The trait's `side` is
+`both`, so a client mod may read it. No tag is hard-coded: the port prints what the game answers.
 
 ## Verification (final, re-read from the artefacts)
 
@@ -129,7 +139,11 @@ trait:Tags :: is_in_tag(ItemKey, TagKey) / items(TagKey) / blocks / fluids / key
 
 ## Gaps and deviations
 
-1. **Tag family blocked**, not faked — see the coverage row and grep evidence.
+1. **Tag family ported at 0.1.1** — it was `blocked(no-item-tag-enumeration)` until pin `11cd443`
+   exposed `Tags::item_tags`; the coverage row and the evidence above record both states. The item
+   registry is the one upstream's item walk covers; the block/fluid/entity/other-registry tag walks
+   of `:135-191` need `block_tags`/`fluid_tags` (also present) plus a registry-type glyph that is a
+   rendered image, so those extra rows stay unlisted rather than guessed.
 2. **Upstream text quirk kept**: `BATClientEventHandler.java:129` slices the
    seconds string by the smelted string's length. Reproduced in `runtime::fuel_line`
    so the observable text matches; recorded in `FINDINGS.md`.
@@ -146,13 +160,79 @@ trait:Tags :: is_in_tag(ItemKey, TagKey) / items(TagKey) / blocks / fluids / key
    patch; the probe writes `minecraft:custom_name`. The tooltip hook itself reads
    whatever patch the game supplies, so this affects only the oracle, not the port.
 
+## Slice — tag tooltip (2026-12-09, SDK 11cd443)
+
+**Family**: the tag tooltip, the last family the port recorded as `blocked`. It became expressible at
+the campaign pin, so this slice ports it instead of re-verifying a block.
+
+**Manifest diff** (`ports/tools/repin-port.sh betteradvancedtooltips --bump patch --apply`):
+
+```
+-version = "0.1.0"                                  -> +version = "0.1.1"
+ horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a" -> horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+ mixins  = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"   (unchanged)
+ .horizon/sdk/build = 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be
+```
+
+**What changed in code**: `runtime::tag_lines` (pure: `#<tag>`, sorted, deduplicated),
+`runtime::Probe::TagsProbe` + the `tags ` prefix in `parse_probe`, and glue `tags_for`
+(`Tags::item_tags` → `Tags::name`), used by **both** the `item_tooltip` Shift branch (the real
+behaviour, upstream `:135-191`) and the `/bat tags` probe.
+
+**Red first** (TDD, the tests existed before the code):
+
+```
+error[E0425]: cannot find function `tag_lines` in this scope
+error[E0599]: no variant, association, or constant named `TagsProbe` found for enum `runtime::Probe`
+```
+
+**Gates** (all at pin `11cd443`, `HORIZON_SDK_BASE=ports/_shared/sdk/11cd443/channel`):
+
+| gate | result |
+|---|---|
+| `cargo test --offline --locked` | **12 passed, 0 failed** (was 9; +3 tag tests) |
+| `cargo clippy --all-targets --offline --locked -- -D warnings` | exit 0, no warnings |
+| `cargo fmt --check` | clean |
+| `horizon-mod check betteradvancedtooltips.hmod` | `0.1.1 (native-mod, format native-1/11cd4438f…/e59da909…, for 26.3)` |
+| `horizon-mod fits betteradvancedtooltips.hmod --build 11cd443` | `11cd443  fits` |
+
+**Package**: `ports/betteradvancedtooltips/betteradvancedtooltips.hmod`, **15,894 B**,
+SHA-256 `b36f4da6d9300dbc9849854b55822d769c2b880735f09a3d0234d32e927ae8d0`, newer than
+`horizon-mod.toml` (mtime 1796811037 > 1796810729).
+
+**In-game verdicts** (launcher-built game, `--offscreen`, `horizon-ctl`, scratch home):
+
+- `e2e-0.1.1-default.log` — **PASS / `EXIT:0`**. Fuel `Fuel: 1600 t | 80 s | 8x`; non-fuel control
+  silent; components `minecraft:custom_name=Probe Blade`; unknown id silent; **tags
+  `#minecraft:logs`** for `oak_log`; `oak_planks` → `#minecraft:planks` **and not** `#minecraft:logs`
+  (per-item, not a constant list); tags on an unknown id silent; unmodded differential silent.
+- `e2e-0.1.1-selftest.log` — **FAIL / `EXIT:1`**, `selftest: coal emitted the fuel line; the inverted
+  assertion (must be absent) fails as required`.
+- `python3 ports/tools/check-e2e-logs.py betteradvancedtooltips --strict` → `logs=2 ok=2
+  missing-exit=0 bad-exit=0`.
+
+**A wrong control, corrected rather than waived.** The first tag leg used `minecraft:diamond` as an
+"untagged" item; the run failed because 26.3 gives diamond real tags
+(`#minecraft:beacon_payment_items`, `#minecraft:trim_materials`, …). Every item in 26.3 carries at
+least one tag, so "an untagged item" is not a control that exists. The leg was replaced by a
+per-item differential (`oak_planks` positive for `#minecraft:planks`, negative for `#minecraft:logs`),
+which a fixed list cannot satisfy. The failed attempt is in the evidence log's history.
+
+Skills: superpowers/using-superpowers, brainstorming, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices
+
 ## Next slice
 
-**Family**: the tag family re-check, or the prototype-component branch, at the
-next SDK pin (whichever the repin audit shows is newly expressible).
-**Gap line**: `tag tooltip → blocked(no-item-tag-enumeration)` in the coverage table.
-**Why it fits the tier**: still `client-ui`/`client` — a tooltip line, no content
-or machines. **In-game assertion**: once a pin exposes an item→tags query, add
-`/bat tags <item>` and assert the parsed `#<tag>` line for an item with a known tag
-(e.g. `minecraft:oak_log`) while a tag-free item emits none, with `SELFTEST=1`
-ending `EXIT:1`. Until then this row stays blocked and no tag list is invented.
+**Family**: the **block/fluid tag rows** of the tag tooltip (`:135-191` walks the item's block for a
+`BlockItem`, its fluid for a `BucketItem`, an entity type for a spawn egg, and the enchantment,
+instrument, painting-variant and banner-pattern registries), then the prototype-component branch.
+**Gap line**: "the block/fluid/entity/other-registry tag walks … stay unlisted rather than guessed"
+in `## Gaps and deviations` 1.
+**Why it fits the tier**: still `client-ui`/`client` — more parsed lines on the same tooltip, no
+content and no machines. `Tags::block_tags(BlockKey)` and `Tags::fluid_tags(FluidKey)` are both
+declared in the pin's surface (`tags.rs:98`, `tags.rs:106`), so the data side is already available;
+what is missing is resolving a stack to its block/fluid key, which is the agent's first check.
+**In-game assertion**: `/bat tags minecraft:water_bucket` must emit `#minecraft:water` from the fluid
+row **and** the item row must still emit its own tags; `/bat tags minecraft:oak_planks` must emit a
+`block:`-marked row for `#minecraft:planks` that the pure `oak_log` control does not produce, with
+`SELFTEST=1` inverting one assertion to `EXIT:1`. If a stack→block/fluid key read is absent, stop at
+`blocked(<symbol>)` naming the grep and leave the row unlisted.

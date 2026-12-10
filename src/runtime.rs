@@ -9,7 +9,7 @@
 pub enum Mode {
     /// F3+H is off, or no modifier is held: no extra lines.
     None,
-    /// F3+H + Shift: the fuel line (upstream also adds tag lines here; see notes.md).
+    /// F3+H + Shift: the fuel line and, at this pin, the tag lines.
     Fuel,
     /// F3+H + Alt: the data-component lines (Shift is ignored when Alt is down).
     Components,
@@ -86,11 +86,33 @@ pub fn component_line(id: &str, value: Option<&str>) -> String {
     }
 }
 
-/// The probe command a harness sends: `/bat fuel <item>` or `/bat components <item>`.
+/// The tag lines upstream appends for an item in F3+H + Shift mode
+/// (`BATClientEventHandler:135-191`, `TagInstance:20-32`).
+///
+/// Upstream collects every tag of the item (and of its block, fluid, entity type and
+/// the other registries a stack can name) into one map keyed by tag id, sorts it, and
+/// prints one line per entry: a registry glyph, `#<tag>` in dark grey, then one
+/// glyph per registry the tag belongs to. The glyphs are images, so the readable part
+/// this port exposes and an oracle can assert is `#<namespaced tag>`.
+///
+/// This pin's `Tags::item_tags(ItemKey)` answers exactly the item tags the mod walks
+/// for the item registry — "the same merged tags `is_in_tag` reads", never a partial
+/// list — so no tag is invented and none is guessed from a name. Input order is the
+/// game's, as upstream's sorted map discards it; the output is sorted and deduplicated.
+pub fn tag_lines(tags: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut lines: Vec<String> = tags.into_iter().map(|tag| format!("#{tag}")).collect();
+    lines.sort_unstable();
+    lines.dedup();
+    lines
+}
+
+/// The probe command a harness sends: `/bat fuel <item>`, `/bat components <item>` or
+/// `/bat tags <item>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
     FuelProbe(String),
     ComponentsProbe(String),
+    TagsProbe(String),
     Unknown,
 }
 
@@ -104,6 +126,9 @@ pub fn parse_probe(line: &str) -> Probe {
     }
     if let Some(item) = rest.strip_prefix("components ") {
         return Probe::ComponentsProbe(item.to_owned());
+    }
+    if let Some(item) = rest.strip_prefix("tags ") {
+        return Probe::TagsProbe(item.to_owned());
     }
     Probe::Unknown
 }
@@ -183,6 +208,28 @@ mod tests {
         assert_eq!(
             parse_probe(line),
             Probe::ComponentsProbe("minecraft:diamond_sword".to_owned())
+        );
+    }
+
+    #[test]
+    fn tag_lines_are_sorted_namespaced_hash_lines() {
+        let tags = vec!["minecraft:logs".to_owned(), "c:logs".to_owned()];
+        assert_eq!(
+            tag_lines(tags),
+            vec!["#c:logs".to_owned(), "#minecraft:logs".to_owned()]
+        );
+    }
+
+    #[test]
+    fn tag_lines_are_empty_for_an_untagged_item() {
+        assert!(tag_lines(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn probe_parses_the_tag_family() {
+        assert_eq!(
+            parse_probe("bat tags minecraft:oak_log"),
+            Probe::TagsProbe("minecraft:oak_log".into())
         );
     }
 }

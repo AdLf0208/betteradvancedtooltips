@@ -16,7 +16,7 @@ pub mod runtime;
 
 use mod_api::{
     self, ClientHost, ClientModifiers, Command, CommandEvent, Compound, Flow, Hooks, Identifier,
-    ItemStack, ItemTooltipEvent, RegisterClientCommandsEvent, Tag, Text,
+    ItemKey, ItemStack, ItemTooltipEvent, RegisterClientCommandsEvent, Tag, Text,
 };
 
 /// GLFW modifier bits, as `ClientModifiers` documents them.
@@ -47,6 +47,7 @@ impl Hooks for Mod {
         let lines = match runtime::parse_probe(event.command) {
             runtime::Probe::FuelProbe(item) => probe_fuel(host, &item),
             runtime::Probe::ComponentsProbe(snbt) => probe_components(host, &snbt),
+            runtime::Probe::TagsProbe(item) => probe_tags(host, &item),
             runtime::Probe::Unknown => return Flow::Continue,
         };
         for line in lines {
@@ -65,6 +66,10 @@ impl Hooks for Mod {
             runtime::Mode::Fuel => {
                 let ticks = host.item_burn_time(event.stack.item()).unwrap_or(0);
                 if let Some(line) = runtime::fuel_line(ticks) {
+                    event.lines.push((Text::literal(line), u32::MAX));
+                }
+                // The tag lines upstream adds in the same Shift branch (`:135-191`).
+                for line in tags_for(host, event.stack.item()) {
                     event.lines.push((Text::literal(line), u32::MAX));
                 }
             }
@@ -119,6 +124,41 @@ fn probe_components(host: &dyn ClientHost, item: &str) -> Vec<String> {
         return Vec::new();
     }
     component_lines(&stack)
+}
+
+/// Report the item tags of a stack, so the tag family has the same parsed in-game
+/// oracle as the fuel and component families.
+///
+/// `Tags::item_tags` answers every item tag the item is in, over the same merged tags
+/// `is_in_tag` reads and never a partial list (`tags.rs:85`), which is exactly what
+/// upstream walks for the item registry. An unresolvable id, or a client whose
+/// authoritative tags are not applied yet (`None`), emits no line.
+fn probe_tags(host: &dyn ClientHost, item: &str) -> Vec<String> {
+    let Ok(id) = Identifier::parse(item) else {
+        return Vec::new();
+    };
+    let Some(key) = host.item_key(&id) else {
+        return Vec::new();
+    };
+    tags_for(host, key)
+}
+
+/// The item's tag lines, read through `Tags::item_tags` and named by `Tags::name`.
+///
+/// `TagKey` is an opaque slot, so `Tags::name` is the documented way back to the
+/// namespaced name (`minecraft:logs`, `c:logs`) upstream prints. An unavailable tag
+/// table answers `None` and yields no line rather than a guessed one.
+fn tags_for(host: &dyn ClientHost, item: ItemKey) -> Vec<String> {
+    let tags_service = host.tags();
+    let Some(tags) = tags_service.item_tags(item) else {
+        return Vec::new();
+    };
+    let names: Vec<String> = tags
+        .iter()
+        .filter_map(|key| tags_service.name(*key))
+        .map(|id| id.to_string())
+        .collect();
+    runtime::tag_lines(names)
 }
 
 /// The readable part of each patched component on a stack, in the component id's

@@ -11,10 +11,15 @@
 #   * fuel        `/bat fuel minecraft:coal` -> exact `Fuel: 1600 t | 80 s | 8x`;
 #   * fuel-empty  `/bat fuel minecraft:stone` -> no Fuel line (non-fuel control);
 #   * components  `/bat components minecraft:diamond_sword` -> `minecraft:custom_name=Probe Blade`;
-#   * comp-empty  `/bat components no_such:item` -> no component line (unknown id refused).
+#   * comp-empty  `/bat components no_such:item` -> no component line (unknown id refused);
+#   * tags        `/bat tags minecraft:oak_log` -> `#minecraft:logs` (shift branch, `:135-191`);
+#   * tags-other  `/bat tags minecraft:oak_planks` -> `#minecraft:planks` but NO `#minecraft:logs`
+#                 (per-item enumeration: the answer is the item's own tags, not a constant list);
+#   * tags-bad    `/bat tags no_such:item` -> no `#` line (unknown id refused).
 # CONTROL_GAME adds a differential leg: the same Nightly WITHOUT the package knows
 # no `/bat` and emits no line, so a green run cannot come from the engine.
-# SELFTEST=1 inverts the fuel assertion (coal must emit NO line): the run MUST fail,
+# SELFTEST=1 inverts the fuel and tag assertions (coal must emit NO line, oak_log MUST
+# emit none): the run MUST fail,
 # which is the fail-capability proof. Every run's last line is `EXIT:<status>`.
 set -uo pipefail
 
@@ -138,6 +143,46 @@ else
     pass "unknown-id control emitted no component line"
 fi
 
+say "family: tag tooltip (F3+H + Shift, upstream :135-191)"
+out=$(probe 'bat tags minecraft:oak_log')
+echo "$out"
+if printf '%s\n' "$out" | grep -Fxq '#minecraft:logs'; then
+    if [ "$SELFTEST" = 1 ]; then
+        fail "selftest: oak_log emitted tag lines; the inverted assertion (must be absent) fails as required"
+    fi
+    pass "parsed tag line present: '#minecraft:logs'"
+else
+    if [ "$SELFTEST" = 1 ]; then
+        pass "selftest: oak_log emitted no tag line, the inverted assertion holds"
+    else
+        fail "oak_log emitted no parsed tag line (expected '#minecraft:logs')"
+    fi
+fi
+
+say "differential: a different item answers its own tags, not a constant list"
+# Every item in 26.3 carries at least one tag, so "an untagged item" is not a control
+# that exists: the honest differential is a second item whose tag set differs from the
+# first. `oak_planks` is in `#minecraft:planks` and not in `#minecraft:logs`, while
+# `oak_log` is the reverse — a fixed/guessed list cannot satisfy both legs.
+out=$(probe 'bat tags minecraft:oak_planks')
+echo "$out"
+if ! printf '%s\n' "$out" | grep -Fxq '#minecraft:planks'; then
+    fail "oak_planks emitted no '#minecraft:planks' tag line"
+elif printf '%s\n' "$out" | grep -Fxq '#minecraft:logs'; then
+    fail "oak_planks emitted '#minecraft:logs' — the tag set is not per-item"
+else
+    pass "oak_planks emitted '#minecraft:planks' and not '#minecraft:logs' (per-item tags)"
+fi
+
+say "control: an unknown item id is refused and emits no tag line"
+out=$(probe 'bat tags no_such:item')
+echo "$out"
+if printf '%s\n' "$out" | grep -q '^#'; then
+    fail "an unknown item id emitted a tag line"
+else
+    pass "unknown-id control emitted no tag line"
+fi
+
 # --- differential leg ----------------------------------------------------------
 if [ -n "$CONTROL_GAME" ]; then
     say "differential: the same Nightly built WITHOUT this package"
@@ -151,4 +196,4 @@ if [ -n "$CONTROL_GAME" ]; then
     fi
 fi
 
-pass "all tooltip families asserted from parsed in-game text"
+pass "all tooltip families asserted from parsed in-game text (fuel, components, tags)"
