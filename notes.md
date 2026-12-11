@@ -7,9 +7,10 @@
 - **Licence**: **MIT**, rank 0 (`META-INF/neoforge.mods.toml` in the cached jar and
   the upstream repo's `LICENSE`, "Copyright (c) 2026 Latvian DEV"). Publication is
   the orchestrator's call; first publication version **0.1.0**.
-- **Pin**: `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` + mixins
+- **Pin**: `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + mixins
   `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, game 26.3, `api = "0.2"`, R9: SDK
-  path dependency only, no `[workspace]`, no packed `Cargo.lock`.
+  path dependency only, no `[workspace]`, no packed `Cargo.lock`. (The
+  `0a875da` pin below is the retired first-publication record.)
 - **Upstream**: latvian.dev/better-advanced-tooltips, commit
   `d1e922ccf46456a344e202db7de252301861412e`, version 2101.1.0-build.5. See
   `FINDINGS.md` for the full inventory and behaviour extraction.
@@ -84,7 +85,7 @@ After implementation: **9 passed, 0 failed** (`sdk-test.log`).
 | **fuel tooltip** (`BATClientEventHandler.java:113-133`) | **tested** | unit: 1600 → `Fuel: 1600 t \| 80 s \| 8x`, fractional and non-fuel cases; in-game: `/bat fuel minecraft:coal` → exact parsed line in `ctl messages`, `minecraft:stone` control emits none, `SELFTEST=1` inverts to `EXIT:1` |
 | **component tooltip** (`:59-111`) | **tested** | unit: `id=value` and `!id`; in-game: `/bat components {…components:{minecraft:damage:5}}` → `minecraft:damage=5`, a patch-free stack control emits none, `SELFTEST=1` inverts |
 | **prototype components with Shift+Alt** (`:91-110`) | not ported | needs every default component of the item; the pin exposes one default by id, not an enumeration of the prototype. No invented list. |
-| **tag tooltip** (`:135-191`, `TagInstance`, `TooltipTagType`) | **tested** (0.1.1, pin `11cd443`) | unit: sorted/deduped `#<tag>` lines, empty input; in-game: `/bat tags minecraft:oak_log` → `#minecraft:logs`, `oak_planks` → `#minecraft:planks` and **not** `#minecraft:logs` (per-item), unknown id → none, `SELFTEST=1` inverts. Unblocked by `Tags::item_tags` (see below). |
+| **tag tooltip** (`:135-191`, `TagInstance`, `TooltipTagType`) | **tested** (0.1.1 item rows, 0.1.3 block/fluid rows, pin `11cd443`) | unit: sorted/deduped `#<tag>` lines, empty input; `tag_rows` water-bucket fluid row, oak_planks block row vs oak_log, absent-registry silence, bucket-stem candidates. In-game: `/bat tags minecraft:oak_log` → `#minecraft:logs` + `block:#minecraft:logs` (no `block:#minecraft:planks`), `oak_planks` → `#minecraft:planks` + `block:#minecraft:planks` (no `#minecraft:logs`), `water_bucket` → `fluid:#minecraft:water` + bare item rows (no `block:` row), unknown id → none, `SELFTEST=1` inverts. Unblocked by `Tags::item_tags`; block/fluid rows by `Host::item_block` + `Tags::block_tags` and the reverse-confirmed bucket fluid + `Tags::fluid_tags` (see slice section). |
 | **remove component count tooltip** (default true) | not ported | vanilla line; no stable identity in the finished `lines` list to remove and assert |
 | **remove creative tab tooltip** (default false) | not ported | same; a screen-mixin behaviour with no readable identity |
 | **font icons / custom glyphs** (`assets/.../font/icons.json`, 30 PNGs) | not ported | rendered images, not readable text; the client gate forbids dressing a screenshot up as proof |
@@ -139,11 +140,16 @@ import `wire_guest_generated.rs:208` (`Tags::item_tags#51bf5740997bd7c9`). The t
 
 ## Gaps and deviations
 
-1. **Tag family ported at 0.1.1** — it was `blocked(no-item-tag-enumeration)` until pin `11cd443`
-   exposed `Tags::item_tags`; the coverage row and the evidence above record both states. The item
-   registry is the one upstream's item walk covers; the block/fluid/entity/other-registry tag walks
-   of `:135-191` need `block_tags`/`fluid_tags` (also present) plus a registry-type glyph that is a
-   rendered image, so those extra rows stay unlisted rather than guessed.
+1. **Tag family ported at 0.1.1 (item), 0.1.3 (block/fluid)** — it was
+   `blocked(no-item-tag-enumeration)` until pin `11cd443` exposed `Tags::item_tags`;
+   the coverage row and the evidence above record every state. Item, block and
+   fluid rows are real reads (see the 0.1.3 slice). What remains unlisted:
+   the entity-type walk (spawn eggs) and the enchantment/instrument/
+   painting-variant/banner-pattern registries of `:135-191` — no stack-to-those
+   key reads were attempted in this slice, and no row is guessed. The fluid
+   walk is confirmed-only: a bucket whose fluid id is not its item stem minus
+   `_bucket` gets no fluid row (`blocked(direct item->fluid key read)` for that
+   shape; the pin offers only the reverse `fluid_bucket`).
 2. **Upstream text quirk kept**: `BATClientEventHandler.java:129` slices the
    seconds string by the smelted string's length. Reproduced in `runtime::fuel_line`
    so the observable text matches; recorded in `FINDINGS.md`.
@@ -273,19 +279,76 @@ since 0.1.1); no behaviour change.
 
 Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices, rust-review, rust-port
 
+## Slice — block/fluid tag rows (2026-12-11, pin 11cd443, version 0.1.3)
+
+**Gate first (measured at the pin before any code)**:
+
+| Piece | Surface | Verdict |
+|---|---|---|
+| block tags | `Tags::block_tags(BlockKey) -> Option<Vec<TagKey>>`, `crates/horizon-mod-vocab/src/world/tags.rs:93` | present |
+| fluid tags | `Tags::fluid_tags(FluidKey) -> Option<Vec<TagKey>>`, `tags.rs:101` | present |
+| item to block key | `Host::item_block(ItemKey) -> Option<BlockKey>`, `host/block_states.rs:56` (side both; `ClientHost: Host`) | present — block piece expressible |
+| item to fluid key | no direct read: no `item_fluid`/`fluid_of` on `Host`; `KeysHost` (`host/keys.rs`) enumerates block/item/entity/menu/enchantment keys, no fluids | reverse only — `Host::fluid_bucket(&str) -> Option<ItemKey>` (`host/tags.rs:53`), `Host::fluid_key(&str)` (`host/block_states.rs:14`), `ItemKey::id(host)` |
+| entity/other registries | not attempted | unlisted, not guessed |
+
+**Fluid rule**: candidate = item id minus its `_bucket` suffix
+(`runtime::bucket_fluid_candidate`); a fluid row is emitted only when the game
+confirms `fluid_bucket(candidate) == item`. Non-conventional bucket names get
+no fluid row — `blocked(direct item->fluid key read)` for that shape.
+
+**Row format**: item rows bare `#<tag>` (0.1.1 oracle unchanged), block rows
+`block:#<tag>`, fluid rows `fluid:#<tag>`; each group sorted/deduped
+(`runtime::tag_rows`). Upstream merges one line per tag with per-registry
+glyphs; the glyphs are images, so one marked line per (registry, tag) is the
+readable parsed equivalent.
+
+**Red first**: new tests failed with `E0425 cannot find function tag_rows /
+bucket_fluid_candidate` (`blocktags-0.1.3/sdk-test-red.log`), then green:
+**16 passed** (was 12). Clippy `-D warnings` 0, fmt clean. Package built
+twice byte-identical: **15,709 B**, SHA-256
+`a10616f9e74ec2d677b6fec5982454f9fb5a0d2abaf5e0f3ee8dee594522dd17`, 8 entries,
+no packed `Cargo.lock`; `check` and `fits` green; `verify-sdk-package.py`
+1/1. Full proof in `VALIDATION.md` §0.1.3.
+
+**In-game verdicts** (launcher-built game with 0.1.3 compiled in, `--offscreen`,
+`horizon-ctl`): `e2e-0.1.3-default.log` **PASS / EXIT:0** — fuel and component
+legs unchanged; `oak_planks` → `block:#minecraft:planks`, `oak_log` →
+`block:#minecraft:logs` and not `block:#minecraft:planks`; `water_bucket` →
+`fluid:#minecraft:water` plus bare `#minecraft:furnace_fuel_bottom_takeable`,
+no `block:` row; unknown id silent; unmodded CONTROL refuses `/bat` on every
+path. `e2e-0.1.3-selftest.log` **FAIL / EXIT:1**. No screenshot: the harness
+is headless/offscreen and asserts parsed chat text, so no visual check exists
+to report (see the vision ruling: stated, not claimed).
+
+**Environment repair**: the shared prepared root was stale (output v3;
+`block-tags.json` missing) and crashed the game before its socket opened. It
+was re-prepared with a locally built pin `horizon-prepare` (command in
+VALIDATION.md §0.1.3). Two earlier failed e2e attempts in the slice log chain
+(missing resources, then a slot-cached foreign game via the bare
+`build-slot e2e` route) are superseded by the launcher-route logs above —
+the launcher route (`launcher-game.sh run --rebuild`) is the one that builds
+the game carrying this package.
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices
+
+**Changelog 0.1.3**: add block-marked and fluid-marked tag rows to the Shift
+tag tooltip and the `/bat tags` probe, read through `Host::item_block` +
+`Tags::block_tags` and the reverse-confirmed bucket fluid + `Tags::fluid_tags`;
+item rows unchanged; entity/other-registry rows stay unlisted.
+
 ## Next slice
 
-**Family**: the **block/fluid tag rows** of the tag tooltip (`:135-191` walks the item's block for a
-`BlockItem`, its fluid for a `BucketItem`, an entity type for a spawn egg, and the enchantment,
-instrument, painting-variant and banner-pattern registries), then the prototype-component branch.
-**Gap line**: "the block/fluid/entity/other-registry tag walks … stay unlisted rather than guessed"
-in `## Gaps and deviations` 1.
-**Why it fits the tier**: still `client-ui`/`client` — more parsed lines on the same tooltip, no
-content and no machines. `Tags::block_tags(BlockKey)` and `Tags::fluid_tags(FluidKey)` are both
-declared in the pin's surface (`tags.rs:98`, `tags.rs:106`), so the data side is already available;
-what is missing is resolving a stack to its block/fluid key, which is the agent's first check.
-**In-game assertion**: `/bat tags minecraft:water_bucket` must emit `#minecraft:water` from the fluid
-row **and** the item row must still emit its own tags; `/bat tags minecraft:oak_planks` must emit a
-`block:`-marked row for `#minecraft:planks` that the pure `oak_log` control does not produce, with
-`SELFTEST=1` inverting one assertion to `EXIT:1`. If a stack→block/fluid key read is absent, stop at
-`blocked(<symbol>)` naming the grep and leave the row unlisted.
+**Family**: the **entity-type tag row** of the tag tooltip (spawn eggs:
+upstream `:135-191` walks an entity type for a spawn-egg item), then the
+prototype-component branch (`:91-110`, Shift+Alt default components).
+**Gap line**: "the entity-type walk (spawn eggs) … no stack-to-those key reads
+were attempted" in `## Gaps and deviations` 1 (as updated by the 0.1.3 slice).
+**Why it fits the tier**: still `client-ui`/`client` — more parsed lines on
+the same tooltip, no content and no machines. First check is a gate like
+0.1.3's: a stack-to-entity-type key read (spawn-egg item to its entity type)
+plus an entity-tag enumeration on the pin surface; if either is absent, stop
+at `blocked(<symbol>)` with the grep evidence and leave the row unlisted.
+**In-game assertion**: `/bat tags minecraft:pig_spawn_egg` emits an
+`entity:`-marked row for a pig entity-type tag (e.g. `#minecraft:spawnable_on_natural_grass`
+family as the game answers it) that a non-egg control (`minecraft:stick`)
+does not produce, with `SELFTEST=1` inverting one assertion to `EXIT:1`.

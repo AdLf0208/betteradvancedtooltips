@@ -16,6 +16,11 @@
 #   * tags-other  `/bat tags minecraft:oak_planks` -> `#minecraft:planks` but NO `#minecraft:logs`
 #                 (per-item enumeration: the answer is the item's own tags, not a constant list);
 #   * tags-bad    `/bat tags no_such:item` -> no `#` line (unknown id refused).
+#   * blktags     `/bat tags minecraft:oak_planks` -> `block:#minecraft:planks`;
+#                 `/bat tags minecraft:oak_log` -> `block:#minecraft:logs` and NO
+#                 `block:#minecraft:planks` (0.1.3 block rows, per-item);
+#   * flu        `/bat tags minecraft:water_bucket` -> `fluid:#minecraft:water`
+#                 plus bare item rows, and no `block:` row (0.1.3 fluid rows).
 # CONTROL_GAME adds a differential leg: the same Nightly WITHOUT the package knows
 # no `/bat` and emits no line, so a green run cannot come from the engine.
 # SELFTEST=1 inverts the fuel and tag assertions (coal must emit NO line, oak_log MUST
@@ -174,6 +179,52 @@ else
     pass "oak_planks emitted '#minecraft:planks' and not '#minecraft:logs' (per-item tags)"
 fi
 
+say "family: block tag rows (0.1.3, Tags::block_tags via Host::item_block)"
+# The oak_planks output above must carry its block row, marked `block:`; the
+# item rows stay bare, so the bare-# assertions above still read the item walk.
+if printf '%s\n' "$out" | grep -Fxq 'block:#minecraft:planks'; then
+    pass "oak_planks emitted the block-marked row 'block:#minecraft:planks'"
+else
+    fail "oak_planks emitted no 'block:#minecraft:planks' row"
+fi
+
+say "differential: oak_log has its own block row and not the planks block row"
+out=$(probe 'bat tags minecraft:oak_log')
+echo "$out"
+if printf '%s\n' "$out" | grep -Fxq 'block:#minecraft:planks'; then
+    fail "oak_log emitted 'block:#minecraft:planks' — the block row is not per-item"
+elif ! printf '%s\n' "$out" | grep -Fxq 'block:#minecraft:logs'; then
+    fail "oak_log emitted no 'block:#minecraft:logs' row"
+else
+    pass "oak_log emitted 'block:#minecraft:logs' and not 'block:#minecraft:planks' (per-item block rows)"
+fi
+
+say "family: fluid tag rows (0.1.3, Tags::fluid_tags via the confirmed bucket fluid)"
+out=$(probe 'bat tags minecraft:water_bucket')
+echo "$out"
+if printf '%s\n' "$out" | grep -Fxq 'fluid:#minecraft:water'; then
+    if [ "$SELFTEST" = 1 ]; then
+        fail "selftest: water_bucket emitted the fluid row; the inverted assertion (must be absent) fails as required"
+    fi
+    pass "parsed fluid row present: 'fluid:#minecraft:water'"
+else
+    if [ "$SELFTEST" = 1 ]; then
+        pass "selftest: water_bucket emitted no fluid row, the inverted assertion holds"
+    else
+        fail "water_bucket emitted no 'fluid:#minecraft:water' row"
+    fi
+fi
+if ! printf '%s\n' "$out" | grep -Eq '^#[a-z_]+:'; then
+    fail "water_bucket emitted no bare item tag row alongside its fluid row"
+else
+    pass "water_bucket also emitted bare item tag rows"
+fi
+if printf '%s\n' "$out" | grep -q '^block:'; then
+    fail "water_bucket emitted a block row — a bucket places no block"
+else
+    pass "water_bucket emitted no block row"
+fi
+
 say "control: an unknown item id is refused and emits no tag line"
 out=$(probe 'bat tags no_such:item')
 echo "$out"
@@ -194,6 +245,13 @@ if [ -n "$CONTROL_GAME" ]; then
     else
         pass "unmodded control emitted no fuel line"
     fi
+    out=$(probe 'bat tags minecraft:water_bucket')
+    echo "$out"
+    if printf '%s\n' "$out" | grep -q '^#\|^block:#\|^fluid:#'; then
+        fail "the unmodded game emitted a tag row — the tag assertions are vacuous"
+    else
+        pass "unmodded control emitted no tag row (no /bat path, nothing for the block/fluid rows)"
+    fi
 fi
 
-pass "all tooltip families asserted from parsed in-game text (fuel, components, tags)"
+pass "all tooltip families asserted from parsed in-game text (fuel, components, item/block/fluid tags)"

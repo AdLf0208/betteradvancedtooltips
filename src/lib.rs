@@ -11,7 +11,9 @@
 //! client host, so that gating is preserved. The item-tag lines are read through
 //! `Tags::item_tags`, which enumerates every tag the item is in (never a partial
 //! list); only upstream's registry glyph images are not shipped, because the
-//! readable part of a tag line is `#<tag>` (see notes.md).
+//! readable part of a tag line is `#<tag>` (see notes.md). Since 0.1.3 the Shift
+//! branch also adds the block rows of the block the item places and the fluid
+//! rows of a bucket's fluid, marked `block:`/`fluid:` in the readable text.
 
 pub mod runtime;
 
@@ -154,12 +156,50 @@ fn tags_for(host: &dyn ClientHost, item: ItemKey) -> Vec<String> {
     let Some(tags) = tags_service.item_tags(item) else {
         return Vec::new();
     };
-    let names: Vec<String> = tags
+    let item_names: Vec<String> = tags
         .iter()
         .filter_map(|key| tags_service.name(*key))
         .map(|id| id.to_string())
         .collect();
-    runtime::tag_lines(names)
+    // The block the item places (`BlockItem.getBlock`): a BlockItem's block
+    // rows, upstream's block walk (`:135-191`). None for an item that places
+    // no block — then there is no block row to print.
+    let block_names = host.item_block(item).and_then(|block| {
+        tags_service
+            .block_tags(block)
+            .map(|keys| tag_names(tags_service, &keys))
+    });
+    runtime::tag_rows(item_names, block_names, fluid_tag_names(host, item))
+}
+
+/// The fluid tag names of a bucket item, or `None` when the item holds no
+/// fluid.
+///
+/// The pin's only item-to-fluid path is the reverse read
+/// `Host::fluid_bucket(fluid) -> item` plus `Host::fluid_key(fluid)`: the
+/// candidate fluid id is the item id minus its `_bucket` suffix, and a fluid
+/// row is emitted only when the game itself confirms that candidate's bucket
+/// is this item. A bucket whose fluid is not named by that stem (or a
+/// `milk_bucket`, whose candidate names no fluid) gets no fluid row — listed
+/// nowhere rather than guessed.
+fn fluid_tag_names(host: &dyn ClientHost, item: ItemKey) -> Option<Vec<String>> {
+    let candidate = runtime::bucket_fluid_candidate(&item.id(host))?;
+    if host.fluid_bucket(&candidate) != Some(item) {
+        return None;
+    }
+    let fluid = host.fluid_key(&candidate)?;
+    let tags_service = host.tags();
+    tags_service
+        .fluid_tags(fluid)
+        .map(|keys| tag_names(tags_service, &keys))
+}
+
+/// Name each tag key through `Tags::name`, dropping a key with no name.
+fn tag_names(tags_service: &dyn mod_api::Tags, keys: &[mod_api::TagKey]) -> Vec<String> {
+    keys.iter()
+        .filter_map(|key| tags_service.name(*key))
+        .map(|id| id.to_string())
+        .collect()
 }
 
 /// The readable part of each patched component on a stack, in the component id's

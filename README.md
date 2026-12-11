@@ -16,8 +16,10 @@ Better Advanced Tooltips adds extra lines to item tooltips while advanced toolti
   component on the stack (`!id` for a removed component), read from the stack's
   component patch;
 - **tags** (F3+H + Shift): one `#<tag>` line per item tag the item belongs to, read
-  through `Tags::item_tags` at this pin (sorted, deduplicated; upstream's registry
-  glyph images are not shipped, the readable `#<tag>` text is).
+  through `Tags::item_tags`, plus `block:<tag>` rows for the block the item places
+  (`Tags::block_tags`) and `fluid:<tag>` rows for a bucket item's fluid
+  (`Tags::fluid_tags`), all sorted and deduplicated at this pin; upstream's
+  registry glyph images are not shipped, the readable text is.
 
 The two "remove vanilla line" options (`remove_component_count_tooltip`,
 `remove_creative_tab_tooltip`) are not ported; see `notes.md` for the coverage table

@@ -1,11 +1,11 @@
-# Package receipt — betteradvancedtooltips 0.1.2
+# Package receipt — betteradvancedtooltips 0.1.3
 
 | field | value |
 |---|---|
-| version | `0.1.2` |
+| version | `0.1.3` |
 | file | `betteradvancedtooltips.hmod` |
-| bytes | 13,561 |
-| sha256 | `1c3e07fc59bed70b3b2d9494093bf352d4834209f1820eda7cdcc98f46b95195` |
+| bytes | 15,709 |
+| sha256 | `a10616f9e74ec2d677b6fec5982454f9fb5a0d2abaf5e0f3ee8dee594522dd17` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |

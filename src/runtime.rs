@@ -100,10 +100,62 @@ pub fn component_line(id: &str, value: Option<&str>) -> String {
 /// list — so no tag is invented and none is guessed from a name. Input order is the
 /// game's, as upstream's sorted map discards it; the output is sorted and deduplicated.
 pub fn tag_lines(tags: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut lines: Vec<String> = tags.into_iter().map(|tag| format!("#{tag}")).collect();
+    marked_lines("", tags)
+}
+
+/// One registry's readable tag lines: `<prefix>#<tag>`, sorted and deduplicated.
+///
+/// The empty prefix is the item registry (the 0.1.1 format, kept so its parsed
+/// oracle is unchanged); `block:` and `fluid:` mark the block and fluid
+/// registries. Upstream prints one line per tag with one glyph per registry the
+/// tag belongs to (`TagInstance`); glyphs are images upstream ships, so this
+/// port's parsed equivalent is one marked line per (registry, tag) — the same
+/// information, distinguishable in text.
+fn marked_lines(prefix: &str, tags: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut lines: Vec<String> = tags
+        .into_iter()
+        .map(|tag| format!("{prefix}#{tag}"))
+        .collect();
     lines.sort_unstable();
     lines.dedup();
     lines
+}
+
+/// All readable tag rows for one stack: bare item rows, `block:` rows for the
+/// block the item places, and `fluid:` rows for the fluid a bucket item holds.
+///
+/// `block_tags`/`fluid_tags` are `None` when the stack resolves to no such
+/// registry entry (a non-block item has no block row, a non-bucket no fluid
+/// row) or when the game's tag table is unavailable; those registries then
+/// contribute nothing rather than a guessed line. Each group is sorted and
+/// deduplicated; groups are concatenated item, block, fluid.
+pub fn tag_rows(
+    item_tags: Vec<String>,
+    block_tags: Option<Vec<String>>,
+    fluid_tags: Option<Vec<String>>,
+) -> Vec<String> {
+    let mut rows = marked_lines("", item_tags);
+    if let Some(block_tags) = block_tags {
+        rows.extend(marked_lines("block:", block_tags));
+    }
+    if let Some(fluid_tags) = fluid_tags {
+        rows.extend(marked_lines("fluid:", fluid_tags));
+    }
+    rows
+}
+
+/// The fluid id a bucket item *candidate* names: `minecraft:water_bucket`
+/// becomes `minecraft:water`.
+///
+/// The pin has no direct item-to-fluid read: it offers the reverse,
+/// `TagsHost::fluid_bucket(fluid) -> item`. The glue confirms a candidate by
+/// that reverse read (`fluid_bucket(candidate) == item`) before any fluid row
+/// is emitted, so a candidate here is a search key, never evidence on its own.
+/// An id without the `_bucket` suffix (including the empty `bucket` itself)
+/// names no candidate.
+pub fn bucket_fluid_candidate(item_id: &str) -> Option<String> {
+    let stem = item_id.strip_suffix("_bucket")?;
+    (!stem.is_empty()).then(|| stem.to_owned())
 }
 
 /// The probe command a harness sends: `/bat fuel <item>`, `/bat components <item>` or
@@ -231,5 +283,74 @@ mod tests {
             parse_probe("bat tags minecraft:oak_log"),
             Probe::TagsProbe("minecraft:oak_log".into())
         );
+    }
+
+    #[test]
+    fn tag_rows_water_bucket_has_a_fluid_row_and_its_item_rows() {
+        let rows = tag_rows(
+            vec!["minecraft:buckets".to_owned()],
+            None,
+            Some(vec![
+                "minecraft:water".to_owned(),
+                "minecraft:water_source".to_owned(),
+            ]),
+        );
+        assert_eq!(
+            rows,
+            vec![
+                "#minecraft:buckets".to_owned(),
+                "fluid:#minecraft:water".to_owned(),
+                "fluid:#minecraft:water_source".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn tag_rows_oak_planks_block_row_is_not_on_oak_log() {
+        let planks = tag_rows(
+            vec!["minecraft:planks".to_owned()],
+            Some(vec!["minecraft:planks".to_owned()]),
+            None,
+        );
+        assert!(planks.contains(&"block:#minecraft:planks".to_owned()));
+        let log = tag_rows(
+            vec!["minecraft:logs".to_owned()],
+            Some(vec!["minecraft:logs".to_owned()]),
+            None,
+        );
+        assert!(!log.contains(&"block:#minecraft:planks".to_owned()));
+        assert!(log.contains(&"block:#minecraft:logs".to_owned()));
+    }
+
+    #[test]
+    fn tag_rows_absent_block_and_fluid_emit_only_item_rows_sorted_deduped() {
+        let rows = tag_rows(
+            vec![
+                "minecraft:logs".to_owned(),
+                "c:logs".to_owned(),
+                "minecraft:logs".to_owned(),
+            ],
+            None,
+            None,
+        );
+        assert_eq!(
+            rows,
+            vec!["#c:logs".to_owned(), "#minecraft:logs".to_owned()]
+        );
+    }
+
+    #[test]
+    fn bucket_fluid_candidate_strips_the_bucket_suffix_only() {
+        assert_eq!(
+            bucket_fluid_candidate("minecraft:water_bucket").as_deref(),
+            Some("minecraft:water")
+        );
+        assert_eq!(
+            bucket_fluid_candidate("minecraft:lava_bucket").as_deref(),
+            Some("minecraft:lava")
+        );
+        assert_eq!(bucket_fluid_candidate("minecraft:bucket"), None);
+        assert_eq!(bucket_fluid_candidate("minecraft:oak_planks"), None);
+        assert_eq!(bucket_fluid_candidate("bucket"), None);
     }
 }
