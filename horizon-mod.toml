@@ -2,13 +2,13 @@
 #
 # Ported from Better Advanced Tooltips 2101.1.0-build.5 (latvian.dev, MIT). The mod adds
 # extra lines to item tooltips while advanced tooltips (F3+H) are on: a fuel-value line
-# (Shift) and a data-component line per patched component (Alt). The pin exposes a
-# readable tooltip-line hook and the exact Shift/Alt modifier state, so both families
-# are real API reads, not invented data.
+# and item-tag lines (Shift) and a data-component line per patched component (Alt). The
+# pin exposes a readable tooltip-line hook and the exact Shift/Alt modifier state, so
+# all three families are real API reads, not invented data.
 id = "betteradvancedtooltips"
 name = "Better Advanced Tooltips"
-version = "0.1.1"
-description = """Adds advanced lines to item tooltips, from Better Advanced Tooltips 2101.1.0-build.5: the fuel value of a burnable item (ticks, seconds and items smelted) with Shift held, and one line per patched data component with Alt held, both only while F3+H advanced tooltips are on. The tag-icon family of the original is not ported: this pin can test tag membership but cannot enumerate every tag an item belongs to."""
+version = "0.1.2"
+description = """Adds advanced lines to item tooltips, from Better Advanced Tooltips 2101.1.0-build.5: the fuel value of a burnable item (ticks, seconds and items smelted) with Shift held, one line per patched data component with Alt held, and with Shift held one #<tag> line per item tag the item belongs to, read through Tags::item_tags at this pin; all only while F3+H advanced tooltips are on."""
 authors = ["latvian.dev (upstream)", "Horizon native mod contributors"]
 api = "0.2"
 side = "client"

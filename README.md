@@ -14,18 +14,19 @@ Better Advanced Tooltips adds extra lines to item tooltips while advanced toolti
   table copied from the jar;
 - **components** (F3+H + Alt): one readable `id=value` line per patched data
   component on the stack (`!id` for a removed component), read from the stack's
-  component patch.
+  component patch;
+- **tags** (F3+H + Shift): one `#<tag>` line per item tag the item belongs to, read
+  through `Tags::item_tags` at this pin (sorted, deduplicated; upstream's registry
+  glyph images are not shipped, the readable `#<tag>` text is).
 
-The original's **tag-icon** family is not ported: the pin's `Tags` service can
-answer membership for a *named* tag but cannot enumerate every tag an item belongs
-to, so carrying it would require invented data. The two "remove vanilla line"
-options (`remove_component_count_tooltip`, `remove_creative_tab_tooltip`) are also
-not ported; see `notes.md` for the coverage table and the exact API gaps.
+The two "remove vanilla line" options (`remove_component_count_tooltip`,
+`remove_creative_tab_tooltip`) are not ported; see `notes.md` for the coverage table
+and the exact API gaps.
 
 ## Package layout
 
 One flat SDK package (`api = "0.2"`), pinned to Horizon
-`0a875da91dbb0fdcb7ba8c42c11341aa229af51a` and horizon-mixins
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` and horizon-mixins
 `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`:
 
 ```
@@ -41,8 +42,8 @@ The SDK is fetched into `.horizon/sdk/` by `cargo horizon-mod` and is never pack
 ## In-game proof
 
 `tools/e2e.sh` drives a launcher-built game through `horizon-ctl`. A client probe
-command (`/bat fuel <item>`, `/bat components <item>`) runs the same pure rules the
-tooltip hook uses and reports the parsed line into client chat; the harness reads
+command (`/bat fuel <item>`, `/bat components <item>`, `/bat tags <item>`) runs the
+same pure rules the tooltip hook uses and reports the parsed line into client chat; the harness reads
 `ctl messages` and asserts the exact text, with a non-fuel/unknown-id control, a
 differential game built without the package, and an inverted `SELFTEST` leg that
 must end at `EXIT:1`.

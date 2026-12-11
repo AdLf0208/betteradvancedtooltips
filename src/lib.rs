@@ -8,9 +8,10 @@
 //! Upstream `BATClientEventHandler.onItemTooltip` only acts in F3+H mode: Alt adds
 //! one line per patched component; Shift adds the fuel line and the tag lines. The
 //! pin exposes `advanced`/`creative` on the hook and the exact Shift/Alt bits on the
-//! client host, so that gating is preserved. The tag family is not ported: the SDK's
-//! `Tags` service answers membership for a named tag but cannot enumerate every tag
-//! an item belongs to (see notes.md).
+//! client host, so that gating is preserved. The item-tag lines are read through
+//! `Tags::item_tags`, which enumerates every tag the item is in (never a partial
+//! list); only upstream's registry glyph images are not shipped, because the
+//! readable part of a tag line is `#<tag>` (see notes.md).
 
 pub mod runtime;
 

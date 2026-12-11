@@ -7,7 +7,7 @@ name = "betteradvancedtooltips"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Better Advanced Tooltips for Horizon: fuel and data-component lines on item tooltips in advanced (F3+H) mode"
+description = "Better Advanced Tooltips for Horizon: fuel, data-component and item-tag lines on item tooltips in advanced (F3+H) mode"
 publish = false
 
 [dependencies]

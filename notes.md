@@ -220,6 +220,59 @@ which a fixed list cannot satisfy. The failed attempt is in the evidence log's h
 
 Skills: superpowers/using-superpowers, brainstorming, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices
 
+## Slice — validation and stale tags text (2026-12-11, pin 11cd443)
+
+**Goal**: close the two PR #1877 reviewer items without publishing here (the orchestrator appends to
+PR #1877): add `VALIDATION.md` build proof tying the archive digest to Horizon `11cd443` + mixins
+`e59da909`, and fix the stale tags text in the packaged manifest. Version **0.1.2**.
+
+**Stale-text census (before)**:
+
+- `horizon-mod.toml:11` description: "The tag-icon family of the original is not ported: this pin can
+  test tag membership but cannot enumerate every tag an item belongs to."
+- `src/lib.rs:11-13` crate doc: "The tag family is not ported: the SDK's Tags service answers
+  membership for a named tag but cannot enumerate every tag an item belongs to (see notes.md)."
+- `README.md:19-21` (also packed) carried the same not-ported claim and still named pin `0a875da`.
+
+The 0.1.1 code already contradicted the text: `tags_for` at `src/lib.rs:151-153` calls
+`Tags::item_tags(item)` and names each key through `Tags::name`, used by the Shift branch of
+`item_tooltip` (`src/lib.rs:71-74`) and by `/bat tags` (`src/lib.rs:50`, `probe_tags` `:136-144`).
+Pin surface: `ports/_shared/sdk/11cd443/crates/horizon-mod-vocab/src/world/tags.rs:85`.
+
+**Fix**: the description now ends with the item-tag sentence ("read through Tags::item_tags at this
+pin"); the `lib.rs` doc states only upstream's glyph images are not shipped; README gained the tags
+bullet and the `11cd443` pin; `Cargo.toml` description names all three families. The only `.rs`
+change is that comment, so compiled behaviour is unchanged and `runtime.rs` is untouched.
+
+**Fresh legs (this slice, via build-slot, evidence in
+`ports/_shared/evidence/betteradvancedtooltips/validation-0.1.2/`)**:
+
+| gate | result |
+|---|---|
+| `cargo test --offline --locked` | **12 passed, 0 failed**, EXIT:0 |
+| `cargo clippy --all-targets --offline --locked -- -D warnings` | exit 0, 0 warnings |
+| `cargo fmt --check` | exit 0, clean |
+| `cargo horizon-mod build` x2 (lock removed first) | byte-identical (`cmp`), **13,561 B**, SHA-256 `1c3e07fc59bed70b3b2d9494093bf352d4834209f1820eda7cdcc98f46b95195`, 8 entries, no packed `Cargo.lock` |
+| `cargo horizon-mod check` (full pin) | `0.1.2 (native-mod, format native-1/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be/e59da9094f0c2fdda6c627fe9eff22dec6a906f0, for 26.3)`, 13561 bytes, exit 0 |
+| `cargo horizon-mod fits --build 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` | `11cd443  made for`, exit 0 |
+| `verify-sdk-package.py` | 1/1 |
+
+**Package census**: unpacked `horizon-mod.toml` contains the corrected `Tags::item_tags` sentence and
+no stale claim; packed `src/lib.rs` and `README.md` likewise (`package-census.log`). The archive is
+13,561 B, smaller than 0.1.1 (15,894 B) because 0.1.1 packed a `Cargo.lock` and this build does not.
+
+**In-game legs: carried, not re-run.** No fresh e2e is claimed for 0.1.2. The 0.1.1 logs stand:
+`e2e-0.1.1-default.log` PASS + EXIT:0 (fuel, components, per-item tags, controls, unmodded
+differential) and `e2e-0.1.1-selftest.log` FAIL + EXIT:1, in
+`ports/_shared/evidence/betteradvancedtooltips/repin-11cd443/`. Carrying them is honest here because
+the slice changed no compiled behaviour.
+
+**Changelog 0.1.2**: add VALIDATION.md build proof for pin 11cd443; correct the packaged description,
+crate doc and README to state the item-tag family is ported through Tags::item_tags (it has been
+since 0.1.1); no behaviour change.
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices, rust-review, rust-port
+
 ## Next slice
 
 **Family**: the **block/fluid tag rows** of the tag tooltip (`:135-191` walks the item's block for a
