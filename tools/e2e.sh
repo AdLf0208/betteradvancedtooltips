@@ -21,6 +21,20 @@
 #                 `block:#minecraft:planks` (0.1.3 block rows, per-item);
 #   * flu        `/bat tags minecraft:water_bucket` -> `fluid:#minecraft:water`
 #                 plus bare item rows, and no `block:` row (0.1.3 fluid rows).
+#   * prototype  `/bat prototype minecraft:stone` -> `minecraft:max_stack_size=64`
+#                 plus `minecraft:rarity=common`, and NO `minecraft:max_damage=…`
+#                 row (stone lacks it; Shift+Alt branch, upstream `:91-110`).
+#                 Expected values derived BEFORE playing from the prepared 26.3
+#                 `items.json` stone prototype (13 components).
+#   * proto-patch `/bat prototypepatch minecraft:stone` (patch writes
+#                 `max_stack_size=32`) -> NO `minecraft:max_stack_size=64` row,
+#                 other defaults still print (patched components excluded, `:95`).
+#   * ent-blocked `/bat tags minecraft:pig_spawn_egg` and `minecraft:stick` -> NO
+#                 `entity:` row. The entity-type read exists (prototype
+#                 `minecraft:entity_data`), but the pin has no entity-tag enumeration
+#                 (`Tags::entity_type_tags` absent), so the row stays unlisted:
+#                 blocked(Tags::entity_type_tags). This leg must FAIL the day an
+#                 `entity:` row appears, forcing the notes/gap update.
 # CONTROL_GAME adds a differential leg: the same Nightly WITHOUT the package knows
 # no `/bat` and emits no line, so a green run cannot come from the engine.
 # SELFTEST=1 inverts the fuel and tag assertions (coal must emit NO line, oak_log MUST
@@ -225,6 +239,71 @@ else
     pass "water_bucket emitted no block row"
 fi
 
+say "family: prototype components (F3+H + Shift+Alt, upstream :91-110)"
+# The expected rows were derived BEFORE playing from the prepared 26.3
+# items.json: minecraft:stone's prototype carries max_stack_size=64 and
+# rarity="common" among its 13 components, and no max_damage at all. The ids
+# themselves come from the game's data-component registry listing at run time
+# (registry_entries + item_default_component), never from a list in this port.
+out=$(probe 'bat prototype minecraft:stone')
+echo "$out"
+if printf '%s\n' "$out" | grep -Fxq 'minecraft:max_stack_size=64'; then
+    if [ "$SELFTEST" = 1 ]; then
+        fail "selftest: plain stone emitted prototype defaults; the inverted assertion (must be absent) fails as required"
+    fi
+    pass "parsed prototype line present: 'minecraft:max_stack_size=64'"
+else
+    if [ "$SELFTEST" = 1 ]; then
+        pass "selftest: plain stone emitted no prototype line, the inverted assertion holds"
+    else
+        fail "plain stone emitted no prototype default (expected 'minecraft:max_stack_size=64')"
+    fi
+fi
+if ! printf '%s\n' "$out" | grep -Fxq 'minecraft:rarity=common'; then
+    fail "plain stone emitted no 'minecraft:rarity=common' prototype row"
+else
+    pass "plain stone also emitted 'minecraft:rarity=common'"
+fi
+if printf '%s\n' "$out" | grep -q '^minecraft:max_damage='; then
+    fail "stone emitted a max_damage prototype row — stone has no max_damage component"
+else
+    pass "stone emitted no max_damage prototype row (a lacking component is silent)"
+fi
+
+say "patched exclusion: a patched component prints no prototype row (upstream :95)"
+out=$(probe 'bat prototypepatch minecraft:stone')
+echo "$out"
+if printf '%s\n' "$out" | grep -Fxq 'minecraft:max_stack_size=64'; then
+    fail "a stack patched with max_stack_size=32 still printed the prototype row 'minecraft:max_stack_size=64'"
+elif printf '%s\n' "$out" | grep -Fxq 'minecraft:max_stack_size=32'; then
+    fail "the prototype rows printed the patch value 'minecraft:max_stack_size=32' — patched rows are the components family's, not prototype rows"
+elif ! printf '%s\n' "$out" | grep -Fxq 'minecraft:rarity=common'; then
+    fail "the patched stack emitted no other prototype default (expected 'minecraft:rarity=common')"
+else
+    pass "patched max_stack_size excluded from prototype rows; other defaults still print"
+fi
+
+say "blocked: no entity: row for a spawn egg or a non-egg (blocked(Tags::entity_type_tags))"
+# Pin data (prepared 26.3 tags/entity_type) puts minecraft:pig in exactly
+# can_equip_saddle, dismounts_underwater and followable_friendly_mobs, so a future
+# entity row for pig_spawn_egg must print those three marked rows. Today the pin
+# exposes no entity-tag enumeration, so NO entity: row may appear for the egg or
+# for stick; if one does, this leg fails and the blocked record must be revisited.
+out=$(probe 'bat tags minecraft:pig_spawn_egg')
+echo "$out"
+if printf '%s\n' "$out" | grep -q '^entity:'; then
+    fail "pig_spawn_egg emitted an entity: row — blocked(Tags::entity_type_tags) no longer holds; update notes.md/coverage"
+else
+    pass "pig_spawn_egg emitted no entity: row (entity piece blocked, as recorded)"
+fi
+out=$(probe 'bat tags minecraft:stick')
+echo "$out"
+if printf '%s\n' "$out" | grep -q '^entity:'; then
+    fail "stick emitted an entity: row"
+else
+    pass "stick emitted no entity: row"
+fi
+
 say "control: an unknown item id is refused and emits no tag line"
 out=$(probe 'bat tags no_such:item')
 echo "$out"
@@ -252,6 +331,13 @@ if [ -n "$CONTROL_GAME" ]; then
     else
         pass "unmodded control emitted no tag row (no /bat path, nothing for the block/fluid rows)"
     fi
+    out=$(probe 'bat prototype minecraft:stone')
+    echo "$out"
+    if printf '%s\n' "$out" | grep -q '^minecraft:'; then
+        fail "the unmodded game emitted a prototype row — the prototype assertions are vacuous"
+    else
+        pass "unmodded control emitted no prototype row (no /bat path)"
+    fi
 fi
 
-pass "all tooltip families asserted from parsed in-game text (fuel, components, item/block/fluid tags)"
+pass "all tooltip families asserted from parsed in-game text (fuel, components, prototype components, item/block/fluid tags; entity row blocked(Tags::entity_type_tags), absence asserted)"

@@ -15,6 +15,11 @@ Better Advanced Tooltips adds extra lines to item tooltips while advanced toolti
 - **components** (F3+H + Alt): one readable `id=value` line per patched data
   component on the stack (`!id` for a removed component), read from the stack's
   component patch;
+- **prototype components** (F3+H + Shift+Alt): one readable `id=value` line per
+  default (prototype) component of the item that the stack's patch does not
+  mention, enumerated through the game's data-component registry
+  (`registry_entries("minecraft:data_component_type")` probed with
+  `item_default_component`) — no component list is hard-coded;
 - **tags** (F3+H + Shift): one `#<tag>` line per item tag the item belongs to, read
   through `Tags::item_tags`, plus `block:<tag>` rows for the block the item places
   (`Tags::block_tags`) and `fluid:<tag>` rows for a bucket item's fluid
@@ -44,7 +49,8 @@ The SDK is fetched into `.horizon/sdk/` by `cargo horizon-mod` and is never pack
 ## In-game proof
 
 `tools/e2e.sh` drives a launcher-built game through `horizon-ctl`. A client probe
-command (`/bat fuel <item>`, `/bat components <item>`, `/bat tags <item>`) runs the
+command (`/bat fuel <item>`, `/bat components <item>`, `/bat tags <item>`,
+`/bat prototype <item>`) runs the
 same pure rules the tooltip hook uses and reports the parsed line into client chat; the harness reads
 `ctl messages` and asserts the exact text, with a non-fuel/unknown-id control, a
 differential game built without the package, and an inverted `SELFTEST` leg that

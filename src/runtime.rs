@@ -158,13 +158,43 @@ pub fn bucket_fluid_candidate(item_id: &str) -> Option<String> {
     (!stem.is_empty()).then(|| stem.to_owned())
 }
 
-/// The probe command a harness sends: `/bat fuel <item>`, `/bat components <item>` or
-/// `/bat tags <item>`.
+/// The prototype-component lines upstream appends with Shift+Alt
+/// (`BATClientEventHandler:91-110`).
+///
+/// Upstream walks `stack.getPrototype()` — every default component of the item —
+/// and prints `<id>=<value>` for each type the stack's patch does not mention
+/// (`getPatch(type) == null`, `:95`): a patched value and a recorded removal
+/// both exclude the prototype row. `prototype` is the (id, value-text) pairs the
+/// glue read from the game (a component the item lacks simply never arrives, so
+/// it stays silent); `patch_ids` are the component ids the patch mentions,
+/// already normalized by the glue (removals lose their `!`, a stored damage
+/// override counts as `minecraft:damage`). Output is sorted and deduplicated,
+/// like the tag rows; upstream's prototype-map order carries no readable text
+/// the glyphs do not.
+pub fn prototype_lines(
+    prototype: Vec<(String, String)>,
+    patch_ids: impl IntoIterator<Item = String>,
+) -> Vec<String> {
+    let patched: Vec<String> = patch_ids.into_iter().collect();
+    let mut lines: Vec<String> = prototype
+        .into_iter()
+        .filter(|(id, _)| !patched.iter().any(|patch| patch == id))
+        .map(|(id, value)| component_line(&id, Some(&value)))
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    lines
+}
+
+/// The probe command a harness sends: `/bat fuel <item>`, `/bat components <item>`,
+/// `/bat tags <item>`, `/bat prototype <item>` or `/bat prototypepatch <item>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
     FuelProbe(String),
     ComponentsProbe(String),
     TagsProbe(String),
+    PrototypeProbe(String),
+    PrototypePatchProbe(String),
     Unknown,
 }
 
@@ -181,6 +211,12 @@ pub fn parse_probe(line: &str) -> Probe {
     }
     if let Some(item) = rest.strip_prefix("tags ") {
         return Probe::TagsProbe(item.to_owned());
+    }
+    if let Some(item) = rest.strip_prefix("prototypepatch ") {
+        return Probe::PrototypePatchProbe(item.to_owned());
+    }
+    if let Some(item) = rest.strip_prefix("prototype ") {
+        return Probe::PrototypeProbe(item.to_owned());
     }
     Probe::Unknown
 }
@@ -336,6 +372,68 @@ mod tests {
         assert_eq!(
             rows,
             vec!["#c:logs".to_owned(), "#minecraft:logs".to_owned()]
+        );
+    }
+
+    #[test]
+    fn prototype_lines_empty_patch_prints_the_defaults() {
+        // Plain minecraft:stone (empty patch): its prototype defaults print,
+        // derived from the prepared 26.3 items.json rows for stone.
+        let rows = prototype_lines(
+            vec![
+                ("minecraft:max_stack_size".to_owned(), "64".to_owned()),
+                ("minecraft:rarity".to_owned(), "common".to_owned()),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(
+            rows,
+            vec![
+                "minecraft:max_stack_size=64".to_owned(),
+                "minecraft:rarity=common".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn prototype_lines_patched_components_are_excluded() {
+        // Upstream :95: a type the patch mentions (value or removal) never
+        // prints its prototype row.
+        let rows = prototype_lines(
+            vec![
+                ("minecraft:max_stack_size".to_owned(), "64".to_owned()),
+                ("minecraft:rarity".to_owned(), "common".to_owned()),
+            ],
+            vec!["minecraft:max_stack_size".to_owned()],
+        );
+        assert_eq!(rows, vec!["minecraft:rarity=common".to_owned()]);
+    }
+
+    #[test]
+    fn prototype_lines_lacking_component_is_silent() {
+        // A component the item does not have contributes no row at all:
+        // the glue only hands in defaults the game actually answered.
+        let rows = prototype_lines(
+            vec![("minecraft:rarity".to_owned(), "common".to_owned())],
+            Vec::new(),
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.starts_with("minecraft:max_damage"))
+        );
+        assert!(prototype_lines(Vec::new(), Vec::<String>::new()).is_empty());
+    }
+
+    #[test]
+    fn probe_parses_the_prototype_family() {
+        assert_eq!(
+            parse_probe("bat prototype minecraft:stone"),
+            Probe::PrototypeProbe("minecraft:stone".into())
+        );
+        assert_eq!(
+            parse_probe("bat prototypepatch minecraft:stone"),
+            Probe::PrototypePatchProbe("minecraft:stone".into())
         );
     }
 

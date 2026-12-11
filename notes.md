@@ -84,8 +84,8 @@ After implementation: **9 passed, 0 failed** (`sdk-test.log`).
 |---|---|---|
 | **fuel tooltip** (`BATClientEventHandler.java:113-133`) | **tested** | unit: 1600 → `Fuel: 1600 t \| 80 s \| 8x`, fractional and non-fuel cases; in-game: `/bat fuel minecraft:coal` → exact parsed line in `ctl messages`, `minecraft:stone` control emits none, `SELFTEST=1` inverts to `EXIT:1` |
 | **component tooltip** (`:59-111`) | **tested** | unit: `id=value` and `!id`; in-game: `/bat components {…components:{minecraft:damage:5}}` → `minecraft:damage=5`, a patch-free stack control emits none, `SELFTEST=1` inverts |
-| **prototype components with Shift+Alt** (`:91-110`) | not ported | needs every default component of the item; the pin exposes one default by id, not an enumeration of the prototype. No invented list. |
-| **tag tooltip** (`:135-191`, `TagInstance`, `TooltipTagType`) | **tested** (0.1.1 item rows, 0.1.3 block/fluid rows, pin `11cd443`) | unit: sorted/deduped `#<tag>` lines, empty input; `tag_rows` water-bucket fluid row, oak_planks block row vs oak_log, absent-registry silence, bucket-stem candidates. In-game: `/bat tags minecraft:oak_log` → `#minecraft:logs` + `block:#minecraft:logs` (no `block:#minecraft:planks`), `oak_planks` → `#minecraft:planks` + `block:#minecraft:planks` (no `#minecraft:logs`), `water_bucket` → `fluid:#minecraft:water` + bare item rows (no `block:` row), unknown id → none, `SELFTEST=1` inverts. Unblocked by `Tags::item_tags`; block/fluid rows by `Host::item_block` + `Tags::block_tags` and the reverse-confirmed bucket fluid + `Tags::fluid_tags` (see slice section). |
+| **prototype components with Shift+Alt** (`:91-110`) | **tested** (0.1.4, pin `11cd443`) | unit: empty-patch defaults print, patched components excluded, lacking component silent (20 tests total); in-game: `/bat prototype minecraft:stone` → `minecraft:max_stack_size=64` + `minecraft:rarity=common`, no `minecraft:max_damage…` row (stone lacks it); `/bat prototypepatch minecraft:stone` (patch `max_stack_size=32`) drops the `=64` row, other defaults still print; `SELFTEST=1` inverts; unmodded CONTROL refuses `/bat prototype`. Enumeration is the game's own registry listing (`KeysHost::registry_entries("minecraft:data_component_type")`) read one-by-one through `item_default_component` — no hard-coded component list (see the 0.1.4 slice). |
+| **tag tooltip** (`:135-191`, `TagInstance`, `TooltipTagType`) | **tested** (0.1.1 item rows, 0.1.3 block/fluid rows, pin `11cd443`) | unit: sorted/deduped `#<tag>` lines, empty input; `tag_rows` water-bucket fluid row, oak_planks block row vs oak_log, absent-registry silence, bucket-stem candidates. In-game: `/bat tags minecraft:oak_log` → `#minecraft:logs` + `block:#minecraft:logs` (no `block:#minecraft:planks`), `oak_planks` → `#minecraft:planks` + `block:#minecraft:planks` (no `#minecraft:logs`), `water_bucket` → `fluid:#minecraft:water` + bare item rows (no `block:` row), unknown id → none, `SELFTEST=1` inverts. Unblocked by `Tags::item_tags`; block/fluid rows by `Host::item_block` + `Tags::block_tags` and the reverse-confirmed bucket fluid + `Tags::fluid_tags` (see slice section). Entity-type piece: **blocked(Tags::entity_type_tags)** — the stack-to-entity read exists (prototype `minecraft:entity_data` via `item_default_component`) but the pin has no entity-tag enumeration, and a hard-coded tag-name probe list was rejected (see the entitytags slice). In-game leg asserts the `entity:` row's absence for `pig_spawn_egg`/`stick` and must fail if it ever appears. |
 | **remove component count tooltip** (default true) | not ported | vanilla line; no stable identity in the finished `lines` list to remove and assert |
 | **remove creative tab tooltip** (default false) | not ported | same; a screen-mixin behaviour with no readable identity |
 | **font icons / custom glyphs** (`assets/.../font/icons.json`, 30 PNGs) | not ported | rendered images, not readable text; the client gate forbids dressing a screenshot up as proof |
@@ -144,9 +144,11 @@ import `wire_guest_generated.rs:208` (`Tags::item_tags#51bf5740997bd7c9`). The t
    `blocked(no-item-tag-enumeration)` until pin `11cd443` exposed `Tags::item_tags`;
    the coverage row and the evidence above record every state. Item, block and
    fluid rows are real reads (see the 0.1.3 slice). What remains unlisted:
-   the entity-type walk (spawn eggs) and the enchantment/instrument/
-   painting-variant/banner-pattern registries of `:135-191` — no stack-to-those
-   key reads were attempted in this slice, and no row is guessed. The fluid
+   the entity-type walk (spawn eggs, gated in the entitytags slice below: the
+   read exists, the enumeration does not — `blocked(Tags::entity_type_tags)`)
+   and the enchantment/instrument/painting-variant/banner-pattern registries of
+   `:135-191` — no stack-to-those key reads were attempted, and no row is
+   guessed. The fluid
    walk is confirmed-only: a bucket whose fluid id is not its item stem minus
    `_bucket` gets no fluid row (`blocked(direct item->fluid key read)` for that
    shape; the pin offers only the reverse `fluid_bucket`).
@@ -336,19 +338,104 @@ tag tooltip and the `/bat tags` probe, read through `Host::item_block` +
 `Tags::block_tags` and the reverse-confirmed bucket fluid + `Tags::fluid_tags`;
 item rows unchanged; entity/other-registry rows stay unlisted.
 
+## Slice — entity-type tag gate (2026-12-11, pin 11cd443, BLOCKED, no version change)
+
+**Gate first (measured at the pin before any code; full log in
+`ports/_shared/evidence/betteradvancedtooltips/entitytags-blocked/gate-entitytags.md`)**:
+
+| Piece | Surface | Verdict |
+|---|---|---|
+| stack/item -> entity type | `Host::item_default_component(item, "minecraft:entity_data")` (SDK `host/items.rs:30`, side both) — the prototype component. Prepared 26.3 `items.json`: all 88 `*_spawn_egg` items carry `entity_data {id: minecraft:<stem>}`, no non-egg item does. Game's own order: patch `entity_data` first, else the egg's own type (`block_entity_item.rs:92-102`, `item_tooltip.rs:675-694`). Confirm with `entity_type_exists` (`host/entities.rs:54`). | present — expressible without guessing |
+| entity-tag enumeration | `Tags` enumerates item/block/fluid only (`world/tags.rs:85,93,101`; pin impls `native_tags.rs:82-93,122-133`, `loot_tags.rs:32-40`). No `entity_type_tags(EntityTypeKey)`, no entity-type member read, no tag-name listing (`registry_entries` lists entries, not tag names). Only named membership: `entity_type_in_tag` (`host/items.rs:51`) over the internal `MobData.entity_tags` table (`mobs/data.rs:195-196`). `EntityRef`/`UnspawnedMob` tags are server score tags, a different registry. | **absent — `blocked(Tags::entity_type_tags)`** |
+| row marking | `runtime::marked_lines` prefix groups (`block:`, `fluid:`); an `entity:` group would be consistent | pattern present, not wired (dead without the enumeration piece) |
+
+Probing the pin's 56 vanilla entity-type tag names through `entity_type_in_tag` was
+considered and rejected: the memberships would be game answers, but the list would
+silently miss datapack/mod tags — the same hard-coding this port refused for item tags
+before `item_tags` existed. No package change, no bump: the delivered `.hmod` stays
+**0.1.3, 15,709 B, SHA-256 `a10616f9e74ec2d677b6fec5982454f9fb5a0d2abaf5e0f3ee8dee594522dd17`**,
+rebuilt twice byte-identical in this slice (`cmp`), `check`/`fits` green,
+`verify-sdk-package.py` 1/1, 16 tests, clippy/fmt clean (all via `build-slot.sh`,
+forwarded; logs in the evidence dir above).
+
+**Expected rows, derived from pin data before playing**: prepared
+`data/minecraft/tags/entity_type/*.json` put `minecraft:pig` in exactly
+`minecraft:can_equip_saddle`, `minecraft:dismounts_underwater` and
+`minecraft:followable_friendly_mobs` (nested `#` references add nothing;
+`minecraft:zombies` contains `zombified_piglin`, not pig). A future implementation
+must print those three `entity:` rows for `pig_spawn_egg` and none for `stick`.
+
+**In-game (0.1.3 bytes, launcher route, `--offscreen`, `horizon-ctl`)**:
+`e2e-0.1.3-reconfirm-default.log` **PASS / EXIT:0** — fuel, component, item, block and
+fluid legs unchanged green; new legs assert `pig_spawn_egg` and `stick` emit no
+`entity:` row (both probes emitted no new lines at all; the `/bat tags` path itself is
+proven live by the oak/water legs in the same run); unmodded CONTROL refuses `/bat`.
+`e2e-0.1.3-reconfirm-selftest.log` **FAIL / EXIT:1** (inverted fuel assertion).
+No screenshot: parsed-text harness, stated rather than claimed. The pig leg must fail
+the day an `entity:` row appears, forcing this record to be revisited.
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices
+
+## Slice — prototype components (2026-12-11, pin 11cd443, version 0.1.4)
+
+**Gate first (measured at the pin before coding; full log in
+`ports/_shared/evidence/betteradvancedtooltips/prototype-0.1.4/gate-prototype.md`)**:
+
+| Piece | Surface | Verdict |
+|---|---|---|
+| One default by id | `ItemsHost::item_default_component(item, component) -> Option<Tag>`, SDK `host/items.rs:30` (side both) | present (known) |
+| Direct per-item enumeration | no plural `item_default_components` on `ItemsHost`; `modify_default_components` is a load-time mutation event whose snapshot goes stale | absent as a live read — not needed |
+| Component-type registry listing | `KeysHost::registry_entries("minecraft:data_component_type") -> Option<Vec<Identifier>>`, SDK `host/keys.rs:38` (side both); game impl `native_registry_entries.rs:369,386` reaches the builtin component registry (122 entries in prepared 26.3 `registries.json`) | **present — expressible**: enumerate the registry listing, probe each id with `item_default_component`; `None` (item lacks it) stays silent. The only literal is the registry name, never a component list |
+| Patch filter | patch keys name a value (`id`) or a removal (`!id`); `minecraft:damage` is normalized out of the patch into a dedicated field (`item_stack.rs:281-284,387-399`), read via `damage_component()` | present: filter set = patch keys with `!` stripped, plus `minecraft:damage` when a damage override is stored (upstream `:95`) |
+
+**What changed**: `runtime::prototype_lines` (pure: exclude patch-mentioned ids,
+`id=value` lines, sorted/deduped), `Probe::PrototypeProbe` /
+`PrototypePatchProbe` + `/bat prototype` / `/bat prototypepatch` probes, and glue
+`prototype_lines_for` (registry enumeration x one-by-id default read, cached after
+the first non-empty listing) wired into the `Components` branch of `item_tooltip`
+when Shift is also held (`:91-110`). TDD red first: `E0425 prototype_lines` /
+`E0599 PrototypeProbe` (`prototype-0.1.4/sdk-test-red.log`), then **20 passed**
+(was 16). Package built twice byte-identical: **18,087 B**, SHA-256
+`3df2eb1b1852cff27a619eb25887c046d5fbb0010093341d8c5c8102605933a8`, 8 entries, no
+packed `Cargo.lock`; `check`/`fits` green; `verify-sdk-package.py` 1/1 (20 tests).
+Full proof in `VALIDATION.md` §0.1.4.
+
+**In-game verdicts** (launcher-built game, 0.1.4 compiled in, `--offscreen`,
+`horizon-ctl`, parsed text — no screenshot exists to report): 
+`e2e-0.1.4-default.log` **PASS / EXIT:0** — fuel, components and item/block/fluid
+tag legs unchanged green; `/bat prototype minecraft:stone` prints
+`minecraft:max_stack_size=64` and `minecraft:rarity=common` among stone's 13
+prototype defaults (values derived from the prepared 26.3 `items.json` before
+playing) and no `minecraft:max_damage…` row; `/bat prototypepatch minecraft:stone`
+drops the `=64` row while other defaults still print; the `entity:` absence legs
+stay green; unmodded CONTROL refuses `/bat prototype`. 
+`e2e-0.1.4-selftest.log` **FAIL / EXIT:1** (inverted fuel assertion).
+
+Skills: superpowers/using-superpowers, writing-plans, test-driven-development, systematic-debugging, verification-before-completion; BeautifulRust/rust-best-practices
+
+**Changelog 0.1.4**: add the Shift+Alt prototype-component lines (every default
+component of the item the patch does not mention, upstream `:91-110`), enumerated
+through the `minecraft:data_component_type` registry listing at pin `11cd443`
+with per-id default reads; patched components excluded, lacking components
+silent; entity rows stay `blocked(Tags::entity_type_tags)`.
+
 ## Next slice
 
-**Family**: the **entity-type tag row** of the tag tooltip (spawn eggs:
-upstream `:135-191` walks an entity type for a spawn-egg item), then the
-prototype-component branch (`:91-110`, Shift+Alt default components).
-**Gap line**: "the entity-type walk (spawn eggs) … no stack-to-those key reads
-were attempted" in `## Gaps and deviations` 1 (as updated by the 0.1.3 slice).
-**Why it fits the tier**: still `client-ui`/`client` — more parsed lines on
-the same tooltip, no content and no machines. First check is a gate like
-0.1.3's: a stack-to-entity-type key read (spawn-egg item to its entity type)
-plus an entity-tag enumeration on the pin surface; if either is absent, stop
-at `blocked(<symbol>)` with the grep evidence and leave the row unlisted.
-**In-game assertion**: `/bat tags minecraft:pig_spawn_egg` emits an
-`entity:`-marked row for a pig entity-type tag (e.g. `#minecraft:spawnable_on_natural_grass`
-family as the game answers it) that a non-egg control (`minecraft:stick`)
-does not produce, with `SELFTEST=1` inverting one assertion to `EXIT:1`.
+**Family**: re-gate the **entity-type tag row** (`blocked(Tags::entity_type_tags)`,
+entitytags slice): the stack-to-entity read exists (prototype
+`minecraft:entity_data` via `item_default_component`, now exercised by the
+prototype enumeration), but no entity-tag enumeration exists at pin `11cd443`.
+**Gap line**: coverage table tag row — "Entity-type piece:
+**blocked(Tags::entity_type_tags)** … a hard-coded tag-name probe list was
+rejected".
+**Why it fits the tier**: still `client-ui`/`client` — more parsed lines from the
+same Shift branch. Gate first at the next pin: grep the new surface for an
+entity-tag enumeration (`Tags::entity_type_tags` or any per-entity-type tag
+listing); absent that, keep the blocked record and the absence legs — never a
+hard-coded probe list of the pin's 56 tag names.
+**In-game assertion**: `/bat tags minecraft:pig_spawn_egg` prints exactly
+`entity:#minecraft:can_equip_saddle`, `entity:#minecraft:dismounts_underwater`
+and `entity:#minecraft:followable_friendly_mobs` (derived from the prepared 26.3
+`tags/entity_type/` data before playing) and `minecraft:stick` prints none, with
+`SELFTEST=1` inverting to `EXIT:1`; today's absence legs must fail the day an
+`entity:` row appears.

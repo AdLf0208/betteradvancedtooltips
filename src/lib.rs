@@ -6,7 +6,9 @@
 //! client chat so a harness can assert them.
 //!
 //! Upstream `BATClientEventHandler.onItemTooltip` only acts in F3+H mode: Alt adds
-//! one line per patched component; Shift adds the fuel line and the tag lines. The
+//! one line per patched component, and with Shift as well one line per prototype
+//! (default) component the patch does not mention (`:91-110`); Shift alone adds
+//! the fuel line and the tag lines. The
 //! pin exposes `advanced`/`creative` on the hook and the exact Shift/Alt bits on the
 //! client host, so that gating is preserved. The item-tag lines are read through
 //! `Tags::item_tags`, which enumerates every tag the item is in (never a partial
@@ -51,6 +53,8 @@ impl Hooks for Mod {
             runtime::Probe::FuelProbe(item) => probe_fuel(host, &item),
             runtime::Probe::ComponentsProbe(snbt) => probe_components(host, &snbt),
             runtime::Probe::TagsProbe(item) => probe_tags(host, &item),
+            runtime::Probe::PrototypeProbe(item) => probe_prototype(host, &item, false),
+            runtime::Probe::PrototypePatchProbe(item) => probe_prototype(host, &item, true),
             runtime::Probe::Unknown => return Flow::Continue,
         };
         for line in lines {
@@ -79,6 +83,13 @@ impl Hooks for Mod {
             runtime::Mode::Components => {
                 for line in component_lines(event.stack) {
                     event.lines.push((Text::literal(line), u32::MAX));
+                }
+                // Shift+Alt (`:91-110`): after the patched rows, the prototype
+                // defaults the patch does not mention.
+                if shift {
+                    for line in prototype_lines_for(host, event.stack) {
+                        event.lines.push((Text::literal(line), u32::MAX));
+                    }
                 }
             }
         }
@@ -144,6 +155,99 @@ fn probe_tags(host: &dyn ClientHost, item: &str) -> Vec<String> {
         return Vec::new();
     };
     tags_for(host, key)
+}
+
+/// Report the prototype (default) components of a stack, so the Shift+Alt
+/// family has the same parsed in-game oracle as the other families.
+///
+/// `/bat prototype <item>` builds a plain stack (empty patch): every default
+/// component of the item prints. `/bat prototypepatch <item>` first writes a
+/// `minecraft:max_stack_size=32` patch, so the excluded-default leg can assert
+/// the prototype row for that component is gone (upstream `:95`) while the
+/// other defaults still print.
+fn probe_prototype(host: &dyn ClientHost, item: &str, patched: bool) -> Vec<String> {
+    let Ok(id) = Identifier::parse(item) else {
+        return Vec::new();
+    };
+    let Some(key) = host.item_key(&id) else {
+        return Vec::new();
+    };
+    let Some(mut stack) = ItemStack::new(key, 1) else {
+        return Vec::new();
+    };
+    if patched {
+        let patch: Compound = [("minecraft:max_stack_size".into(), Tag::Int(32))]
+            .into_iter()
+            .collect();
+        if stack.set_components(patch).is_err() {
+            return Vec::new();
+        }
+    }
+    prototype_lines_for(host, &stack)
+}
+
+/// The prototype-component lines for a stack: every default component of its
+/// item that the stack's patch does not mention (upstream `:91-110`).
+///
+/// The pin has no enumeration of one item's defaults in a single call, so the
+/// component ids come from the game's own registry listing
+/// (`KeysHost::registry_entries("minecraft:data_component_type")`, side both)
+/// and each id is read back with the one-by-id
+/// `ItemsHost::item_default_component` — `None` where the item lacks the
+/// component, which stays silent. No component id is hard-coded; the only
+/// literal is the registry's name. The patch filter mirrors upstream's
+/// `getPatch(type) == null`: patch keys name a value (`id`) or a removal
+/// (`!id`), and a stored damage override lives outside the patch map in this
+/// SDK, so it counts as a patched `minecraft:damage`.
+fn prototype_lines_for(host: &dyn ClientHost, stack: &ItemStack) -> Vec<String> {
+    let item = stack.item();
+    let prototype: Vec<(String, String)> = component_type_ids(host)
+        .iter()
+        .filter_map(|component| {
+            host.item_default_component(item, component)
+                .map(|value| (component.clone(), tag_text(&value)))
+        })
+        .collect();
+    runtime::prototype_lines(prototype, patch_ids_for(stack))
+}
+
+/// The component ids the stack's patch mentions, normalized for the filter:
+/// removals lose their `!`, and a stored numeric damage override counts as
+/// `minecraft:damage` (the SDK keeps it out of the patch map).
+fn patch_ids_for(stack: &ItemStack) -> Vec<String> {
+    let mut ids: Vec<String> = stack
+        .components()
+        .map(|components| {
+            components
+                .as_nbt()
+                .keys()
+                .map(|id| id.to_string_lossy().trim_start_matches('!').to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    if stack.damage_component().is_some() {
+        ids.push("minecraft:damage".to_owned());
+    }
+    ids
+}
+
+/// Every registered data-component type id, from the game's registry listing,
+/// cached after the first non-empty answer (the registry is fixed once
+/// defaults bind; an unavailable answer is retried next tooltip instead of
+/// being cached as empty).
+fn component_type_ids(host: &dyn ClientHost) -> Vec<String> {
+    static COMPONENT_TYPE_IDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    if let Some(ids) = COMPONENT_TYPE_IDS.get() {
+        return ids.clone();
+    }
+    let ids: Vec<String> = host
+        .registry_entries("minecraft:data_component_type")
+        .map(|entries| entries.iter().map(ToString::to_string).collect())
+        .unwrap_or_default();
+    if !ids.is_empty() {
+        let _ = COMPONENT_TYPE_IDS.set(ids.clone());
+    }
+    ids
 }
 
 /// The item's tag lines, read through `Tags::item_tags` and named by `Tags::name`.

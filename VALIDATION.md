@@ -1,5 +1,100 @@
 # Validation
 
+## 0.1.4 — prototype components (2026-12-11)
+
+Validated on Linux against Horizon
+`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` + horizon-mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, game 26.3, `api = "0.2"`.
+Every compile step ran through `ports/tools/build-slot.sh` (forwarded to the
+remote runner; `BUILD_LOCAL` unset; `CARGO_INCREMENTAL=0`; no `--target-dir`),
+with `HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+for `check`/`fits`. Fresh evidence in
+`ports/_shared/evidence/betteradvancedtooltips/prototype-0.1.4/` (the same
+`sdk-*.log` legs are also copied to the top-level names `verify-sdk-package.py`
+reads).
+
+### Gate first (pin surface, measured before coding)
+
+Full log: `prototype-0.1.4/gate-prototype.md`. Upstream semantics
+(`BATClientEventHandler.java:91-110`): walk `stack.getPrototype()`, keep a type
+only when the patch does not mention it (`:95`), print `<id>=<value>`.
+
+| Piece | Surface | Verdict |
+|---|---|---|
+| One default by id | `ItemsHost::item_default_component(item, component) -> Option<Tag>` (`host/items.rs:30`, side both) | present |
+| Direct per-item enumeration | no plural method on `ItemsHost`; `modify_default_components` is a load-time mutation event (stale snapshot) | absent as a live read — not needed |
+| Component-type registry listing | `KeysHost::registry_entries("minecraft:data_component_type") -> Option<Vec<Identifier>>` (`host/keys.rs:38`, side both); game impl `native_registry_entries.rs:369,386` (122 entries in prepared 26.3 `registries.json`) | **present — expressible**: enumerate the listing, probe each id with `item_default_component`; `None` stays silent. Only literal is the registry name |
+| Patch filter | value key `id`, removal key `!id`; `minecraft:damage` normalized out of the patch (`item_stack.rs:281-284,387-399`), read via `damage_component()` | present |
+
+Expected rows derived BEFORE playing from the prepared 26.3 `items.json`:
+`minecraft:stone` carries 13 prototype components including
+`max_stack_size=64` and `rarity=common`, and no `max_damage`.
+
+### Fresh legs for the 0.1.4 bytes
+
+| Check | Command | Result |
+|---|---|---|
+| Unit tests (red first: `E0425 prototype_lines` / `E0599 PrototypeProbe`, `sdk-test-red.log`) | `cargo test --offline` (step `test`) | **20 passed, 0 failed** (was 16; +4), EXIT:0 (`sdk-test.log`) |
+| Lints | `cargo clippy --all-targets --offline -- -D warnings` (step `lint`) | exit 0, **0 warnings** (`sdk-clippy.log`) |
+| Formatting | `cargo fmt --check` (step `fmt`) | exit 0, clean (`sdk-fmt.log`) |
+| Package, twice | `rm -f Cargo.lock`, then `cargo horizon-mod build` (step `build`), twice | exit 0 both, `cmp`-identical, **18,087 B**, SHA-256 `3df2eb1b1852cff27a619eb25887c046d5fbb0010093341d8c5c8102605933a8`, 8 entries, **no packed `Cargo.lock`** (`sdk-build.log`, `sdk-build-second.log`) |
+| Registry check | `cargo horizon-mod check betteradvancedtooltips.hmod` (step `check`, `HORIZON_SDK_BASE` set) | `betteradvancedtooltips 0.1.4 (native-mod, format native-1/11cd4438f756aa5ed1fb90802dfde0cf7a9e38be/e59da9094f0c2fdda6c627fe9eff22dec6a906f0, for 26.3)`, 18087 bytes, SHA-256 `3df2eb1b…933a8`, exit 0 (`sdk-check.log`) |
+| Pinned build | `cargo horizon-mod fits betteradvancedtooltips.hmod --build 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` | `11cd443  made for`, exit 0 (`sdk-fits.log`) |
+| Package gate | `python3 ports/tools/verify-sdk-package.py betteradvancedtooltips` | **1/1** (20 tests, clippy, check, fits, skills gate) |
+
+### In-game legs (0.1.4 bytes, launcher-built game, `--offscreen`, `horizon-ctl`)
+
+- `e2e-0.1.4-default.log` — **PASS + EXIT:0**: fuel, components and
+  item/block/fluid tag legs unchanged green; `/bat prototype minecraft:stone`
+  prints `minecraft:max_stack_size=64` and `minecraft:rarity=common` and no
+  `minecraft:max_damage…` row; `/bat prototypepatch minecraft:stone`
+  (patch `max_stack_size=32`) excludes the `=64` prototype row while other
+  defaults still print; `entity:` absence legs green; unmodded CONTROL refuses
+  `/bat prototype`.
+- `e2e-0.1.4-selftest.log` — **FAIL + EXIT:1**: `selftest: coal emitted the fuel
+  line; the inverted assertion (must be absent) fails as required`.
+- No screenshot: parsed-text harness (`--offscreen`, `ctl messages`), stated
+  rather than claimed.
+
+Publishing: not done here. The orchestrator appends 0.1.4 to the open PR #1983
+(one MR per id).
+
+## 0.1.3 reconfirmed — entity-tags gate blocked (2026-12-11)
+
+No package change in this slice: the entity-type tag row is
+`blocked(Tags::entity_type_tags)` at pin `11cd443` (the stack-to-entity read exists via
+the prototype `minecraft:entity_data` component; no entity-tag enumeration surface
+exists). The delivered archive is unchanged — **0.1.3, 15,709 B, SHA-256
+`a10616f9e74ec2d677b6fec5982454f9fb5a0d2abaf5e0f3ee8dee594522dd17`** — and was rebuilt
+twice byte-identical (`cmp`) to prove it. Full gate log:
+`ports/_shared/evidence/betteradvancedtooltips/entitytags-blocked/gate-entitytags.md`.
+
+Every compile step ran through `ports/tools/build-slot.sh` (forwarded to the remote
+runner; `BUILD_LOCAL` unset; `CARGO_INCREMENTAL=0`; no `--target-dir`), with
+`HORIZON_SDK_BASE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/sdk/11cd443/channel`
+for `check`/`fits`. The in-game legs ran on the launcher route (launcher native-build +
+`build-slot.sh` e2e lease, scoped local because `tools/e2e.sh` names campaign-absolute
+paths the remote-runner rewriting refuses).
+
+| Check | Result |
+|---|---|
+| Unit tests `cargo test --offline` (step `test`) | **16 passed, 0 failed**, EXIT:0 (`sdk-test.log`) |
+| Lints `cargo clippy --all-targets --offline -- -D warnings` (step `lint`) | exit 0, 0 warnings (`sdk-clippy.log`) |
+| Formatting `cargo fmt --check` (step `fmt`) | exit 0, clean (`sdk-fmt.log`) |
+| Package twice `cargo horizon-mod build` (step `build`) | exit 0 both, `cmp`-identical, **15,709 B**, SHA-256 `a10616f9…dd17`, 8 entries, no packed `Cargo.lock` (`sdk-build.log`, `sdk-build-second.log`) |
+| `cargo horizon-mod check` (step `check`) | `0.1.3 (native-mod, format native-1/11cd4438…/e59da909…, for 26.3)`, exit 0 (`sdk-check.log`) |
+| `cargo horizon-mod fits --build 11cd4438…` | `11cd443 made for`, exit 0 (`sdk-fits.log`) |
+| `verify-sdk-package.py betteradvancedtooltips` | **1/1** (`verify-sdk-package.log`) |
+
+In-game (`e2e-0.1.3-reconfirm-default.log`): **PASS + EXIT:0** — fuel, components,
+item/block/fluid tag legs all green; the new entity legs assert `pig_spawn_egg` and
+`stick` emit no `entity:` row (blocked, as recorded); unmodded CONTROL refuses `/bat`.
+`e2e-0.1.3-reconfirm-selftest.log`: **FAIL + EXIT:1** (inverted fuel assertion).
+Expected future rows, derived from pin data before playing:
+`entity:#minecraft:can_equip_saddle`, `entity:#minecraft:dismounts_underwater`,
+`entity:#minecraft:followable_friendly_mobs` for `pig_spawn_egg`. No screenshot:
+parsed-text harness (`--offscreen`), stated rather than claimed.
+
 ## 0.1.3 — block/fluid tag rows (2026-12-11)
 
 Validated on Linux against Horizon

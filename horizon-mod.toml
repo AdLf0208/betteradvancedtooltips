@@ -7,8 +7,8 @@
 # all families are real API reads, not invented data.
 id = "betteradvancedtooltips"
 name = "Better Advanced Tooltips"
-version = "0.1.3"
-description = """Adds advanced lines to item tooltips, from Better Advanced Tooltips 2101.1.0-build.5: the fuel value of a burnable item (ticks, seconds and items smelted) with Shift held, one line per patched data component with Alt held, and with Shift held one #<tag> line per tag the item belongs to (item rows bare, block rows of the placed block marked block:, fluid rows of a bucket's fluid marked fluid:), read through Tags::item_tags/block_tags/fluid_tags at this pin; all only while F3+H advanced tooltips are on."""
+version = "0.1.4"
+description = """Adds advanced lines to item tooltips, from Better Advanced Tooltips 2101.1.0-build.5: the fuel value of a burnable item (ticks, seconds and items smelted) with Shift held, one line per patched data component with Alt held, and with Shift+Alt held one line per default (prototype) component the patch does not mention, enumerated through the data-component registry at this pin, and with Shift held one #<tag> line per tag the item belongs to (item rows bare, block rows of the placed block marked block:, fluid rows of a bucket's fluid marked fluid:), read through Tags::item_tags/block_tags/fluid_tags at this pin; all only while F3+H advanced tooltips are on."""
 authors = ["latvian.dev (upstream)", "Horizon native mod contributors"]
 api = "0.2"
 side = "client"
