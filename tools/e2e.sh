@@ -35,6 +35,19 @@
 #                 (`Tags::entity_type_tags` absent), so the row stays unlisted:
 #                 blocked(Tags::entity_type_tags). This leg must FAIL the day an
 #                 `entity:` row appears, forcing the notes/gap update.
+#   * reg-blocked `/bat tags <carrier>` for minecraft:diamond_sword, goat_horn,
+#                 painting and white_banner -> NO `enchantment:`/`instrument:`/
+#                 `painting_variant:`/`banner_pattern:` row: there is no
+#                 per-registry tag-name listing at the pin, so those upstream
+#                 walks stay unlisted. Expected rows if one ever arrives are
+#                 derived in the leg; it must FAIL the day one appears.
+#   * remove-line `/bat tooltip <item>` and `/bat tabs <item>` -> NO line-removal
+#                 report (`removed:`/`components-count:`/`creative-tab:`):
+#                 remove_component_count_tooltip is blocked(no tooltip-line
+#                 identity) and remove_creative_tab_tooltip is
+#                 blocked(no creative-tab tooltip hook). A future implementation
+#                 must report its rows through a probe; this tripwire FAILS the
+#                 day one appears, forcing the blocked record to be revisited.
 # CONTROL_GAME adds a differential leg: the same Nightly WITHOUT the package knows
 # no `/bat` and emits no line, so a green run cannot come from the engine.
 # SELFTEST=1 inverts the fuel and tag assertions (coal must emit NO line, oak_log MUST
@@ -42,8 +55,8 @@
 # which is the fail-capability proof. Every run's last line is `EXIT:<status>`.
 set -uo pipefail
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/betteradvancedtooltips
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 CTL=${CTL:-$PORT/target/horizon-cargo/fast/horizon-ctl}
 GAME=${GAME:-$PORT/target/horizon-cargo/fast/horizon-client}
 CONTROL_GAME=${CONTROL_GAME:-}
@@ -120,7 +133,7 @@ out=$(probe 'bat fuel minecraft:coal')
 echo "$out"
 if printf '%s\n' "$out" | grep -Fq 'Fuel: 1600 t | 80 s | 8x'; then
     if [ "$SELFTEST" = 1 ]; then
-        fail "selftest: coal emitted the fuel line; the inverted assertion (must be absent) fails as required"
+        fail "selftest: coal emitted the fuel line; the inverted assertion (must be absent) fails as required (selftest, must fail)"
     fi
     pass "parsed fuel line present: 'Fuel: 1600 t | 80 s | 8x'"
 else
@@ -167,7 +180,7 @@ out=$(probe 'bat tags minecraft:oak_log')
 echo "$out"
 if printf '%s\n' "$out" | grep -Fxq '#minecraft:logs'; then
     if [ "$SELFTEST" = 1 ]; then
-        fail "selftest: oak_log emitted tag lines; the inverted assertion (must be absent) fails as required"
+        fail "selftest: oak_log emitted tag lines; the inverted assertion (must be absent) fails as required (selftest, must fail)"
     fi
     pass "parsed tag line present: '#minecraft:logs'"
 else
@@ -218,7 +231,7 @@ out=$(probe 'bat tags minecraft:water_bucket')
 echo "$out"
 if printf '%s\n' "$out" | grep -Fxq 'fluid:#minecraft:water'; then
     if [ "$SELFTEST" = 1 ]; then
-        fail "selftest: water_bucket emitted the fluid row; the inverted assertion (must be absent) fails as required"
+        fail "selftest: water_bucket emitted the fluid row; the inverted assertion (must be absent) fails as required (selftest, must fail)"
     fi
     pass "parsed fluid row present: 'fluid:#minecraft:water'"
 else
@@ -249,7 +262,7 @@ out=$(probe 'bat prototype minecraft:stone')
 echo "$out"
 if printf '%s\n' "$out" | grep -Fxq 'minecraft:max_stack_size=64'; then
     if [ "$SELFTEST" = 1 ]; then
-        fail "selftest: plain stone emitted prototype defaults; the inverted assertion (must be absent) fails as required"
+        fail "selftest: plain stone emitted prototype defaults; the inverted assertion (must be absent) fails as required (selftest, must fail)"
     fi
     pass "parsed prototype line present: 'minecraft:max_stack_size=64'"
 else
@@ -304,6 +317,26 @@ else
     pass "stick emitted no entity: row"
 fi
 
+say "blocked: no enchantment:/instrument:/painting_variant:/banner_pattern: rows (no per-registry tag-name listing)"
+# Derived before playing from the prepared 26.3 tag data, if a listing ever
+# arrives: minecraft:sharpness -> enchantment:#minecraft:exclusive_set/damage,
+# #minecraft:non_treasure, #minecraft:tooltip_order; minecraft:ponder_goat_horn
+# -> instrument:#minecraft:regular_goat_horns; minecraft:kebab ->
+# painting_variant:#minecraft:placeable; minecraft:creeper ->
+# banner_pattern:#minecraft:pattern_item/creeper. Today Tags enumerates only
+# item/block/fluid tags (Tags::item_tags/block_tags/fluid_tags), and named
+# membership would need a hard-coded tag list, so no such row may appear for
+# these carriers; the leg fails the day one does.
+for carrier in minecraft:diamond_sword minecraft:goat_horn minecraft:painting minecraft:white_banner; do
+    out=$(probe "bat tags $carrier")
+    echo "$out"
+    if printf '%s\n' "$out" | grep -Eq '^(enchantment|instrument|painting_variant|banner_pattern):'; then
+        fail "$carrier emitted a registry-marked tag row — the blocked record must be revisited; update notes.md/coverage"
+    else
+        pass "$carrier emitted no enchantment:/instrument:/painting_variant:/banner_pattern: row (blocked, as recorded)"
+    fi
+done
+
 say "control: an unknown item id is refused and emits no tag line"
 out=$(probe 'bat tags no_such:item')
 echo "$out"
@@ -312,6 +345,24 @@ if printf '%s\n' "$out" | grep -q '^#'; then
 else
     pass "unknown-id control emitted no tag line"
 fi
+
+say "blocked: no line-removal report for the deferred remove-line options"
+# remove_component_count_tooltip -> blocked(no tooltip-line identity): the finished
+# lines list is only (Text, colour); the count line is a localized literal and the
+# count is engine-private. remove_creative_tab_tooltip -> blocked(no creative-tab
+# tooltip hook): the tab lines are spliced into the drawn tooltip AFTER item_tooltip,
+# and the client host has no creative-tab listing. Neither probe mode exists today;
+# a future implementation must report rows through a probe, and the reserved marker
+# names below make that appearance fail this leg.
+for mode in tooltip tabs; do
+    out=$(probe "bat $mode minecraft:diamond_sword")
+    echo "$out"
+    if printf '%s\n' "$out" | grep -Eq '^(removed|components-count|creative-tab):'; then
+        fail "$mode emitted a line-removal report row — the blocked record must be revisited; update notes.md/coverage"
+    else
+        pass "$mode emitted no line-removal report (blocked, as recorded)"
+    fi
+done
 
 # --- differential leg ----------------------------------------------------------
 if [ -n "$CONTROL_GAME" ]; then
