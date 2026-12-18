@@ -33,7 +33,7 @@ and the exact API gaps.
 ## Package layout
 
 One flat SDK package (`api = "0.2"`), pinned to Horizon
-`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` and horizon-mixins
+`7ec3f5b46c2cd06bff377e8080bffef3e7edff19` and horizon-mixins
 `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`:
 
 ```
